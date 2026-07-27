@@ -76,14 +76,26 @@ Both surfaces share `UpdateChecker`.
   # -> "Update available: v0.2.0 — you have v0.1.0"  (when the feed has a newer release)
   ```
 
-## Visual verification
+## Headless commands
 
-`emuwren render <dir>` renders every page, the changelog window, and the progress checklist to PNG on a
-headless Skia platform, so the UI can be reviewed without a display:
+All three are **read-only** — none of them writes to the environment or the filesystem outside the output
+directory.
+
+```sh
+emuwren doctor            # the setup checks Home shows; exit code = number of problems
+emuwren teardown-status   # what teardown would find; exit code = number of available actions
+emuwren render <dir>      # every page, both emulator tabs, the changelog + checklist, to PNG
+```
+
+`render` uses a headless Skia platform, so the UI can be reviewed without a display:
 
 ```sh
 dotnet run --project src/Emuwren.App -- render ./captures/render
 ```
+
+> There is deliberately **no** `emuwren teardown`, and none may be added. Teardown runs only from a click in
+> the app with a typed confirmation — a headless entry point is exactly how it would get run by accident.
+> See [CLAUDE.md](../CLAUDE.md#-the-teardown-page-must-never-be-automation-tested).
 
 ## Dev vs installed
 

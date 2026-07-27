@@ -49,6 +49,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var home = new HomeViewModel(services, _nav);
         var sdk = new SdkViewModel(services, _nav);
         var emulators = new EmulatorsViewModel(services, _nav);
+        var teardown = new TeardownViewModel(services, _nav);
         Settings = new SettingsViewModel(services);
         About = new AboutViewModel();
 
@@ -56,7 +57,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Settings + About are navigable (so they get active-state highlighting) but live in the
         // bottom nav slot rather than the workflow list, so they're not in NavItems.
-        Pages = [home, sdk, emulators, Settings, About];
+        Pages = [home, sdk, emulators, teardown, Settings, About];
         NavItems =
         [
             home,
@@ -64,6 +65,10 @@ public partial class MainWindowViewModel : ViewModelBase
             sdk,
             new NavHeaderViewModel("Run"),
             emulators,
+            // Its own section at the bottom, away from the everyday pages — it undoes setup and can't
+            // put anything back.
+            new NavHeaderViewModel("Danger", isDanger: true),
+            teardown,
         ];
 
         // Land on Home — the status front door.

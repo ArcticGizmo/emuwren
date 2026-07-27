@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia;
 using Emuwren.App.Rendering;
 using Velopack;
@@ -33,6 +34,15 @@ internal static class Program
         if (args.Length > 0 && args[0] == "doctor")
             return Doctor();
 
+        // `emuwren teardown-status` prints what the Teardown page would offer, and nothing else.
+        //
+        // READ-ONLY BY CONSTRUCTION, and it must stay that way: it calls TeardownService.Inspect and has
+        // no path to Execute. This is the ONLY teardown-related headless entry point that may exist —
+        // there is deliberately no `emuwren teardown` verb, because a headless way to *run* teardown is
+        // exactly how it would get run by accident, from a script or a test. See CLAUDE.md.
+        if (args.Length > 0 && args[0] == "teardown-status")
+            return TeardownStatus();
+
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         return 0;
     }
@@ -66,5 +76,40 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(report.AllClear ? "Everything's set up." : $"{report.ProblemCount} problem(s).");
         return report.ProblemCount;
+    }
+
+    /// <summary>
+    /// Print what teardown would find, without doing any of it. Exit code is the number of actions that
+    /// have something to undo, so a script can tell "already clean" from "still set up".
+    /// </summary>
+    /// <remarks>
+    /// Inspection only. Adding an execute path here would defeat the point of keeping teardown
+    /// click-only — don't.
+    /// </remarks>
+    static int TeardownStatus()
+    {
+        var items = new AppServices().Teardown.Inspect();
+
+        foreach (var item in items)
+        {
+            var mark = item switch
+            {
+                { Available: true, Irreversible: true } => "[DESTRUCTIVE]",
+                { Available: true } => "[available   ]",
+                { AlreadyDone: true } => "[done        ]",
+                _ => "[blocked     ]",
+            };
+            Console.WriteLine($"{mark} {item.Title}");
+            Console.WriteLine($"                {item.Detail}");
+            if (item.Blocker is { Length: > 0 } blocker)
+                Console.WriteLine($"                blocked: {blocker}");
+        }
+
+        var available = items.Count(i => i.Available);
+        Console.WriteLine();
+        Console.WriteLine(available == 0
+            ? "Nothing to tear down."
+            : $"{available} action(s) have something to undo. Run them from the Teardown page — by hand.");
+        return available;
     }
 }

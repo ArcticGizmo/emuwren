@@ -32,6 +32,16 @@ public sealed class FakeFileProbe : IFileProbe
         return this;
     }
 
+    /// <summary>
+    /// Make a file disappear, so a test can model an uninstall or a delete taking effect part-way through
+    /// an operation — which is how the verify-by-re-discovery paths get exercised.
+    /// </summary>
+    public FakeFileProbe Remove(params string[] paths)
+    {
+        foreach (var path in paths) _files.Remove(Normalise(path));
+        return this;
+    }
+
     public bool FileExists(string path) => _files.Contains(Normalise(path));
 
     public bool DirectoryExists(string path) => _dirs.Contains(Normalise(path));

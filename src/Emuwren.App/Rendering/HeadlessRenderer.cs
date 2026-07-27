@@ -58,6 +58,12 @@ internal static class HeadlessRenderer
                     if (page is EmulatorsViewModel emulators)
                         PumpUntil(() => !emulators.IsRefreshing);
 
+                    // Teardown: wait for its inspection only. RefreshAsync is read-only — and nothing in
+                    // this renderer may ever touch RunCommand or the service behind it. See the teardown
+                    // section of CLAUDE.md.
+                    if (page is TeardownViewModel teardown)
+                        PumpUntil(() => !teardown.IsRefreshing);
+
                     Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
 
                     // The other two emulator tabs, which is where most of this page lives.

@@ -394,6 +394,48 @@ round-trip (incl. comments and unknown keys surviving a write). Services against
 
 *Exit:* 🔍 **Needs your verification** — starting an emulator is heavyweight and machine-specific.
 
+### M6 — Teardown ✅
+*Goal: reverse setup, so setup can be tested more than once.*
+
+A **Danger** section in the nav holding one page, behind a red banner. Six actions, each showing the
+concrete thing it would destroy:
+
+| Action | Reverses |
+| --- | --- |
+| Delete every virtual device | `emulator create` — **and the disk images**, which is unrecoverable |
+| Remove `platform-tools` from PATH | the PATH fix on Home |
+| Clear `ANDROID_HOME` | the `ANDROID_HOME` fix on Home |
+| Clear `ANDROID_SDK_ROOT` | a legacy variable Emuwren never sets, but can clear |
+| Uninstall the Android CLI | the winget install |
+| Delete the CLI's data | `%USERPROFILE%\.android\cli` — the bundled JRE and `main.jar` |
+
+Two gates before anything runs: at least one action ticked **and** the phrase `TEARDOWN` typed. The service
+re-checks the phrase itself, so a mis-wired command can't get through.
+
+**What it honestly can't do.** A machine-scope value needs elevation, which Emuwren never asks for. Those
+rows are shown as *blocked* with the reason, and if a user-scope value is cleared while a machine-scope one
+survives, the outcome says so rather than reporting a bare success — a teardown that silently leaves
+something behind is worse than one that refuses, because the next setup test starts from a state you believe
+you cleared. **On this machine that applies to `ANDROID_HOME`**, which lives in `HKLM`: teardown cannot
+produce an "`ANDROID_HOME` unset" state without admin.
+
+Actions run in a fixed reverse-of-setup order regardless of selection order — AVDs first, while adb and the
+CLI still exist to check them; the CLI last, since uninstalling it first would leave the earlier steps unable
+to inspect anything. One failure doesn't stop the others, and every outcome is reported per action.
+
+**🛑 Never automation tested.** See [CLAUDE.md](../CLAUDE.md#-the-teardown-page-must-never-be-automation-tested).
+The splash radius is the developer's own machine, outside anything this repo can roll back. Tests cover it
+against fakes and temp directories only; the CLI data directory is an **injected** path precisely so a
+default could never resolve to the real `~/.android/cli`. There is no `emuwren teardown` verb and none may
+be added — a headless way to *run* it is exactly how it would get run by accident.
+
+`emuwren teardown-status` prints what teardown would find and **nothing else**: inspection only, with no code
+path to execution. That's the read-only way to check state without opening the app.
+
+*Exit:* 348 tests green, including a round trip that tears everything down and confirms inspection agrees
+it's clean. Verified read-only against this machine via `teardown-status`. 🔍 **Actually running it is yours
+to do** — by design, it can only be done by hand.
+
 ### M5 — Polish & first release (partly done)
 
 Done:

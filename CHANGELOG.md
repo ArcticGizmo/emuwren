@@ -21,7 +21,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Start, cold boot, stop, wipe, and screenshot** your virtual devices.
 - **A live logcat** with a severity floor and a tag/message filter. Stack frames survive the filter,
   which is the point of having one.
+- **Teardown.** A Danger section that undoes setup — clears the environment variables and the PATH entry,
+  uninstalls the CLI, deletes its data, and deletes every virtual device — so setting things up can be
+  tested more than once. Needs a tick *and* a typed confirmation, and it tells you what it can't undo
+  rather than pretending.
 - **`emuwren doctor`** prints the same setup checks headlessly and exits with the problem count.
+- **`emuwren teardown-status`** prints what teardown would find, and nothing else.
 - **A "what's new" window** after an update, and update notifications with in-app install.
 
 ### Notes

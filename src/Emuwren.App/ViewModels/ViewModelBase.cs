@@ -32,7 +32,11 @@ public abstract partial class PageViewModel : ViewModelBase
 }
 
 /// <summary>A non-interactive section label in the left nav (e.g. "Manage", "Run").</summary>
-public sealed class NavHeaderViewModel(string label)
+/// <param name="label">The label text.</param>
+/// <param name="isDanger">Renders the label in the danger colour — used for the Teardown section, so the
+/// destructive page never sits under the same neutral heading as the everyday ones.</param>
+public sealed class NavHeaderViewModel(string label, bool isDanger = false)
 {
     public string Label { get; } = label;
+    public bool IsDanger { get; } = isDanger;
 }

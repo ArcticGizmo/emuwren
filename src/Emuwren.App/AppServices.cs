@@ -6,6 +6,7 @@ using Emuwren.Core.Processes;
 using Emuwren.Core.Sdk;
 using Emuwren.Core.Settings;
 using Emuwren.Core.Store;
+using Emuwren.Core.Teardown;
 
 namespace Emuwren.App;
 
@@ -29,6 +30,12 @@ public sealed class AppServices
     public EmulatorService Emulators { get; }
     public AdbService Adb { get; }
     public SdkTools Tools { get; }
+
+    /// <summary>
+    /// Reverses setup. <b>Only ever driven by a deliberate user click on the Teardown page</b> — never from
+    /// a test, a script, the renderer, or a CLI verb. See the teardown section of CLAUDE.md.
+    /// </summary>
+    public TeardownService Teardown { get; }
 
     /// <param name="root">Store root; null means this profile's real store.</param>
     /// <param name="runner">Overrides the process runner (tests and headless renders supply a fake, so
@@ -61,7 +68,11 @@ public sealed class AppServices
         // adb and emulator.exe for everything the Android CLI doesn't expose.
         Tools = new SdkTools(Environment, Files, () => Settings.Get().SdkPathOverride);
         Adb = new AdbService(Runner, Tools);
-        Emulators = new EmulatorService(cliRunner, Runner, new AvdStore(avdRoot), Adb, Tools);
+        var avdStore = new AvdStore(avdRoot);
+        Emulators = new EmulatorService(cliRunner, Runner, avdStore, Adb, Tools);
+        Teardown = new TeardownService(
+            EnvironmentEditor, Environment, Cli, locator, avdStore, Adb, Runner, Files, SearchContext,
+            () => TeardownService.DefaultCliDataDirectory);
     }
 
     /// <summary>

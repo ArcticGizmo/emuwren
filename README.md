@@ -21,6 +21,8 @@ the top of it.
 - **User-scope environment edits** — `ANDROID_HOME` and the `PATH` entry are written to `HKCU`, so
   there's no UAC prompt. The `PATH` entry is added unexpanded as `%ANDROID_HOME%\platform-tools`, and
   read back through the registry so no other app's `%VARS%` get flattened.
+- **Teardown** — a Danger section that undoes all of the above, so setting things up can be tested more
+  than once. Two gates before anything runs, and it tells you plainly what it *can't* undo.
 
 ## Status
 
@@ -54,5 +56,15 @@ on Windows).
 ```sh
 dotnet run --project src/Emuwren.App     # or: run.bat
 dotnet test emuwren.slnx
-dotnet run --project src/Emuwren.App -- render ./captures/render   # every page to PNG, headless
 ```
+
+Three headless commands, all **read-only** — handy for checking state without opening the app:
+
+```sh
+emuwren doctor            # the setup checks Home shows; exits with the problem count
+emuwren teardown-status   # what teardown would find; exits with the count of available actions
+emuwren render <dir>      # every page, both emulator tabs, the changelog and the checklist, to PNG
+```
+
+> There is deliberately **no** `emuwren teardown`. Teardown only runs from a click in the app, with a typed
+> confirmation — see [CLAUDE.md](CLAUDE.md#-the-teardown-page-must-never-be-automation-tested).
