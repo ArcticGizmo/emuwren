@@ -38,6 +38,13 @@ internal static class HeadlessRenderer
                 foreach (var page in vm.Pages)
                 {
                     vm.CurrentPage = page;
+
+                    // Home populates itself off the UI thread, and starts doing so in its constructor —
+                    // so asking it to refresh again just hits its own reentrancy guard. Wait for the
+                    // in-flight one to land instead, or the capture shows "Checking…" and nothing else.
+                    if (page is HomeViewModel home)
+                        PumpUntil(() => !home.IsRefreshing && home.Checks.Count > 0);
+
                     Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
                 }
 
@@ -112,5 +119,23 @@ internal static class HeadlessRenderer
         Dispatcher.UIThread.RunJobs();
         window.CaptureRenderedFrame()?.Save(path);
         window.Close();
+    }
+
+    /// <summary>
+    /// Pump the dispatcher until <paramref name="settled"/> holds, so background work a view-model
+    /// started can complete. Blocking on its task instead would deadlock — the continuations are
+    /// dispatcher jobs, and only this thread runs them.
+    /// </summary>
+    /// <remarks>Gives up after <paramref name="timeoutMs"/> and captures whatever is on screen: a render
+    /// that hangs forever is worse than one showing a half-loaded page.</remarks>
+    static void PumpUntil(Func<bool> settled, int timeoutMs = 15_000)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!settled() && clock.ElapsedMilliseconds < timeoutMs)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Dispatcher.UIThread.RunJobs();
     }
 }

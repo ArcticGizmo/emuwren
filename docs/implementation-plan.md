@@ -111,13 +111,29 @@ full help. The plan assumes it works and degrades gracefully if a given call fai
 But the surface is **thin** — `create` takes only a profile name, and there is nothing for RAM,
 resolution, cores, logcat, or device state. Hence the decision in §2.3.
 
-### 1.6 Environment: user scope only, and the `PATH` trap
+### 1.6 Environment: write user scope, but **read both**
 
 `ANDROID_HOME` and the `PATH` entry are written at **user** scope (`HKCU\Environment`). No elevation,
 no UAC prompt, no helper process. `Environment.SetEnvironmentVariable(…, EnvironmentVariableTarget.User)`
 already broadcasts `WM_SETTINGCHANGE` so new processes pick it up.
 
-**The trap:** `Environment.GetEnvironmentVariable("Path", User)` returns the string with `%VARS%`
+**Reading is a different question, and getting it wrong was a real bug.** On the development machine
+`ANDROID_HOME` is set in **`HKLM`** (machine scope, by an Android Studio install) and `HKCU` has nothing
+at all. A first cut that read only user scope reported "ANDROID_HOME: not set" while every other tool on
+the machine resolved it perfectly well. So reads take the **effective** value — user shadowing machine —
+and carry the scope with them, because the scope changes what Emuwren can honestly offer:
+
+| Situation | What Emuwren says |
+| --- | --- |
+| Set at user scope | Fine, and "Change…" edits it |
+| Set machine-wide | Fine, noting a change would *add a user override*, not edit the original |
+| Not set anywhere | A problem, with the CLI's own SDK path pre-filled |
+
+The same applies to the `PATH` entry: the machine `PATH` is checked too, so a machine-wide
+`platform-tools` isn't mistaken for a missing one and duplicated at user scope. Machine values are never
+written — that would need elevation.
+
+**The `PATH` trap:** `Environment.GetEnvironmentVariable("Path", User)` returns the string with `%VARS%`
 already **expanded**. Reading `PATH` that way and writing it back would bake every other app's
 `%SOMETHING%` entry into a literal path — a silent, hard-to-diagnose corruption of the user's
 environment. So `PATH` is read and written **through the registry directly**:
@@ -128,7 +144,23 @@ key.SetValue("Path", updated, RegistryValueKind.ExpandString)
 ```
 
 and the entry we add is the literal, unexpanded `%ANDROID_HOME%\platform-tools`, so it keeps tracking
-`ANDROID_HOME` if that later moves.
+`ANDROID_HOME` if that later moves. A registry write doesn't broadcast, so `WM_SETTINGCHANGE` is sent by
+hand via `SendMessageTimeout`.
+
+One more thing real PATHs turn out to contain: **duplicates**. This machine's user `PATH` lists
+`.dotnet\tools` three times. Every edit therefore adds or removes exactly one entry and leaves the rest
+of the string byte-for-byte alone — tidying somebody's `PATH` uninvited is how you break their machine.
+
+### 1.7 The CLI is a launcher, not the tool
+
+`android.exe` is ~small; the real payload is a bundled JRE plus a 50 MB `main.jar` under
+`%USERPROFILE%\.android\cli\bundles\<hash>\`. That's why `android info` reports both `version` and
+`launcher_version`, and why they can disagree after `android update` — the payload moves, the installed
+launcher doesn't. Emuwren shows that as a warning rather than an error, because it's harmless.
+
+winget installs the CLI as a **portable**: a bare `android.exe` in
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages\Google.AndroidCLI_<source>_<hash>\`, with that directory added
+to the user `PATH`. The trailing hash is winget's, so discovery globs the folder rather than hardcoding it.
 
 ---
 
@@ -198,10 +230,10 @@ chatty), `ChangelogWindow`, `UpdateChecker`, `HeadlessRenderer`.
 
 ## 3. Milestones
 
-Each milestone ends at a committed, building, testable state. **M0–M2 are verifiable by me; M3 onward
-have steps that need your eyes** (they mutate your real environment or download gigabytes), flagged 🔍.
+Each milestone ends at a committed, building, testable state. Steps needing your eyes — because they
+mutate your real environment or download gigabytes — are flagged 🔍.
 
-### M0 — Skeleton, theme, packaging rails
+### M0 — Skeleton, theme, packaging rails ✅
 *Goal: an app that launches, looks like sprig, and can be released.*
 
 1. `emuwren.slnx` + three projects; `.gitignore`, `.gitattributes`.
@@ -219,29 +251,37 @@ have steps that need your eyes** (they mutate your real environment or download 
 
 *Exit:* `dotnet build` clean, `dotnet test` green, app launches to Home, `emuwren check-update` runs.
 
-### M1 — CLI detection & install
-*Goal: Home truthfully reports the CLI, and can install it.*
+### M1 — CLI detection, install, and the environment ✅
+*Goal: Home truthfully reports the CLI and the environment, and can fix both.*
 
-1. `AndroidCliLocator` — probe order: `ANDROID_CLI` override → `PATH` → the winget package dir
-   (`%LOCALAPPDATA%\Microsoft\WinGet\Packages\Google.AndroidCLI_*\android.exe`) → the local-install dir.
-   Glob the winget dir, don't hardcode the hash suffix.
-2. `AndroidCliRunner` — wraps `IProcessRunner`; filters the analytics/PKIX stderr noise (§1.2); returns
-   `CliOutput(StdOut, MeaningfulStdErr)`; **success is a content question**, decided per caller.
-3. `AndroidCliInfo.Parse` over `android info` → SDK path, version, launcher version.
-4. `AndroidCliInstaller` — `winget install --id Google.AndroidCLI --accept-source-agreements
-   --accept-package-agreements`, falling back to downloading and running the official
-   `install.cmd`; both streamed into the progress checklist. Re-locate afterwards.
-5. `android update` wired to an "Update CLI" action.
-6. Home renders: not-installed / installed-not-on-PATH / installed-and-current.
+> **Merged with M2 during implementation.** The CLI locator needs the raw user `PATH` read from the
+> registry — an installer updates the stored `PATH` but never a running process's copy, so discovery has to
+> re-read it to find a just-installed CLI without a restart. That put the environment editor on M1's
+> critical path, and a Home page wired to only half its checks isn't worth shipping. So M1 delivers both,
+> and what M2 lists below is done.
 
-*Tests:* locator against a temp dir tree; noise filter; `info` parsing; installer command shapes via a
-recording runner. No network in tests.
+Delivered:
 
-*Exit:* Home shows the real state on this machine. 🔍 **Install path needs verifying on a machine
-without the CLI** — I can't test the not-installed branch here without uninstalling yours.
+1. `AndroidCliLocator` — override → `PATH` → winget package (globbed) → winget shim → per-user install.
+   The `PATH` wins deliberately, so Emuwren and the user's terminal always agree on which `android` is
+   in play.
+2. `AndroidCliRunner` + `CliNoise` — no exit-code trust, analytics/PKIX noise stripped from both the
+   returned stderr and the live stream, `--sdk` passed as a global option (before the subcommand).
+3. `AndroidCliInfo` — the `key: value` block, splitting on the *first* colon so drive letters survive.
+4. `AndroidCliInstaller` — winget with `--exact --disable-interactivity`, falling back to Google's
+   per-user `install.cmd`. Success is judged by re-running discovery, not by the installer's exit code.
+5. `EnvironmentService` + `WindowsEnvironmentEditor` + `PathEntries` — scope-aware reads, user-scope
+   writes, raw registry `PATH` handling, and both `PATH` edits confirmed with a full before/after preview.
+6. `DoctorService` → Home: CLI, `ANDROID_HOME`, `platform-tools` on `PATH`, `adb`, plus warnings for a
+   launcher/payload version mismatch and a disagreeing `ANDROID_SDK_ROOT`.
+7. `emuwren doctor` — the same checks, headless, exiting with the problem count.
 
-### M2 — Environment (`ANDROID_HOME` + `PATH`)
-*Goal: the two env requirements, at user scope, safely.*
+*Exit:* 110+ tests green; `emuwren doctor` reports this machine correctly. 🔍 **Two things still need
+your verification:** the not-installed install path (can't be tested here without uninstalling your CLI),
+and a real `PATH` write (the preview is implemented, but nothing has been written to your registry yet).
+
+### M2 — Environment (`ANDROID_HOME` + `PATH`) — folded into M1
+*Kept here for the record; see the note above.*
 
 1. `WindowsEnvironmentEditor`:
    - `GetUserVariable` / `SetUserVariable` via `Environment.*EnvironmentVariable(User)`.

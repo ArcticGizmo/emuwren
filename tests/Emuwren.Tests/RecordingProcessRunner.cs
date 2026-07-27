@@ -40,17 +40,27 @@ public sealed class RecordingProcessRunner : IProcessRunner
 
         foreach (var responder in _responders)
         {
-            if (responder(executable, arguments) is not { } canned) continue;
-            var result = canned with { Executable = executable, Arguments = arguments };
-            // Replay the captured stdout through the streaming sink, so callers that only read the
-            // stream (rather than the returned text) behave the same as against a real process.
-            if (onOutput is not null)
-                foreach (var line in result.OutLines)
-                    onOutput(line);
-            return result;
+            if (responder(executable, arguments) is { } canned)
+                return Replay(canned with { Executable = executable, Arguments = arguments }, onOutput);
         }
 
-        return Default with { Executable = executable, Arguments = arguments };
+        return Replay(Default with { Executable = executable, Arguments = arguments }, onOutput);
+    }
+
+    /// <summary>
+    /// Push the canned output through the streaming sink before returning it, so a caller that only
+    /// reads the stream (a progress checklist) behaves the same here as against a real process. Applies
+    /// to the default result too — otherwise streaming looks broken purely because no responder matched.
+    /// </summary>
+    static ProcessResult Replay(ProcessResult result, Action<string>? onOutput)
+    {
+        if (onOutput is null) return result;
+
+        // Real processes interleave the two streams in arrival order; ordering between them isn't
+        // reproducible, so stdout then stderr is as faithful as a fake can be.
+        foreach (var line in result.OutLines) onOutput(line);
+        foreach (var line in result.ErrLines) onOutput(line);
+        return result;
     }
 
     /// <summary>One recorded call.</summary>

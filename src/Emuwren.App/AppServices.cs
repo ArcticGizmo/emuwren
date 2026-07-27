@@ -1,3 +1,6 @@
+using Emuwren.Core.Cli;
+using Emuwren.Core.Doctor;
+using Emuwren.Core.Env;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Settings;
 using Emuwren.Core.Store;
@@ -13,24 +16,61 @@ public sealed class AppServices
 {
     public IEmuwrenPaths Paths { get; }
     public ISettingsStore Settings { get; }
-
-    /// <summary>The process runner every service shells out through — held so ViewModels can too.</summary>
     public IProcessRunner Runner { get; }
+    public IFileProbe Files { get; }
+    public IEnvironmentEditor EnvironmentEditor { get; }
+
+    public AndroidCliService Cli { get; }
+    public EnvironmentService Environment { get; }
+    public DoctorService Doctor { get; }
 
     /// <param name="root">Store root; null means this profile's real store.</param>
     /// <param name="runner">Overrides the process runner (tests and headless renders supply a fake, so
     /// nothing actually shells out).</param>
-    public AppServices(string? root = null, IProcessRunner? runner = null)
+    /// <param name="environmentEditor">Overrides the environment editor — essential for tests, which must
+    /// never touch the real <c>HKCU\Environment</c>.</param>
+    /// <param name="files">Overrides filesystem probing.</param>
+    public AppServices(
+        string? root = null,
+        IProcessRunner? runner = null,
+        IEnvironmentEditor? environmentEditor = null,
+        IFileProbe? files = null)
     {
         Paths = new EmuwrenPaths(root);
         Settings = new FileSettingsStore(Paths);
         Runner = runner ?? new ProcessRunner();
+        Files = files ?? new FileProbe();
+        EnvironmentEditor = environmentEditor ?? DefaultEnvironmentEditor();
+
+        var locator = new AndroidCliLocator(Files);
+        var cliRunner = new AndroidCliRunner(Runner, locator, Settings, SearchContext);
+        Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext));
+        Environment = new EnvironmentService(EnvironmentEditor, Files);
+        Doctor = new DoctorService(Cli, Environment, Files);
+    }
+
+    /// <summary>
+    /// Where to look for the CLI, rebuilt on every discovery. The freshly-read user <c>PATH</c> goes
+    /// first because an installer updates the stored <c>PATH</c> but not this already-running process's
+    /// copy of it — re-reading is what lets a just-installed CLI be used without restarting Emuwren.
+    /// </summary>
+    CliSearchContext SearchContext() => CliSearchContext.FromEnvironment(FreshUserPathDirectories());
+
+    /// <summary>
+    /// The user <c>PATH</c> re-read from the registry, split into directories. Empty when it can't be read.
+    /// </summary>
+    public IReadOnlyList<string> FreshUserPathDirectories()
+    {
+        var raw = EnvironmentEditor.ReadRawUserPath();
+        if (raw is null) return [];
+        // Entries can hold %VARS%; expand so they're usable as directories to probe.
+        return CliSearchContext.SplitPath(System.Environment.ExpandEnvironmentVariables(raw));
     }
 
     /// <summary>
     /// Raised after any mutation that other surfaces care about — an SDK package installed, an
-    /// environment variable written, an AVD created — so state-driven pages (Home's status checks)
-    /// can refresh without polling. A lightweight in-process signal, not a filesystem watch.
+    /// environment variable written, an AVD created — so state-driven pages (Home's checks) can refresh
+    /// without polling. A lightweight in-process signal, not a filesystem watch.
     /// </summary>
     public event Action? StateChanged;
 
@@ -41,4 +81,30 @@ public sealed class AppServices
     public static Task<T> RunAsync<T>(Func<T> work) => Task.Run(work);
 
     public static Task RunAsync(Action work) => Task.Run(work);
+
+    /// <summary>
+    /// The Windows environment editor, or a read-only stub elsewhere. Emuwren is Windows-only, but Core
+    /// stays OS-agnostic and the tests run wherever, so this must not throw off-Windows.
+    /// </summary>
+    static IEnvironmentEditor DefaultEnvironmentEditor()
+        => OperatingSystem.IsWindows() ? new WindowsEnvironmentEditor() : new UnsupportedEnvironmentEditor();
+}
+
+/// <summary>
+/// Stands in for the environment editor on platforms Emuwren doesn't support. Reads come back empty and
+/// writes throw, so a non-Windows run degrades to "can't see or change your environment" rather than
+/// silently pretending to have done something.
+/// </summary>
+sealed class UnsupportedEnvironmentEditor : IEnvironmentEditor
+{
+    public string? GetUserVariable(string name) => null;
+    public string? GetMachineVariable(string name) => null;
+    public string? ReadRawUserPath() => null;
+    public string? ReadRawMachinePath() => null;
+
+    public void SetUserVariable(string name, string? value) => throw Unsupported();
+    public void WriteRawUserPath(string value) => throw Unsupported();
+
+    static PlatformNotSupportedException Unsupported()
+        => new("Emuwren can only change environment variables on Windows.");
 }

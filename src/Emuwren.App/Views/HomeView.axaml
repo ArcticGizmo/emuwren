@@ -5,21 +5,111 @@
              x:DataType="vm:HomeViewModel">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="760" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="20">
+        <StackPanel MaxWidth="820" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="18">
 
-            <StackPanel Spacing="3">
-                <TextBlock Classes="pagetitle" Text="Home" />
-                <TextBlock Classes="help"
-                           Text="The state of the Android toolchain on this machine, and how to fix whatever isn't right." />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Classes="pagetitle" Text="Home" />
+                    <TextBlock Classes="help" Text="{Binding Summary}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="secondary" Content="Re-check"
+                        VerticalAlignment="Top" Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding !IsRefreshing}" />
+            </Grid>
 
+            <!-- Status checks -->
             <Border Classes="panel">
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="phead" Text="SETUP CHECKS" />
-                    <TextBlock Classes="help"
-                               Text="Coming in the next milestone: whether the Android CLI is installed and which version, whether ANDROID_HOME is set and points at a real SDK, and whether platform-tools is on your PATH — each with a fix beside it." />
+                <StackPanel Spacing="4">
+                    <TextBlock Classes="phead" Text="SETUP" Margin="0,0,0,8" />
+                    <ItemsControl ItemsSource="{Binding Checks}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DoctorCheckViewModel">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,7">
+                                    <TextBlock Grid.Column="0" Text="{Binding Glyph}"
+                                               Foreground="{Binding StateBrush}"
+                                               FontSize="13" FontWeight="Bold" Width="14"
+                                               VerticalAlignment="Top" Margin="0,1,0,0" />
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock Text="{Binding Title}" Classes="field" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Detail}" Classes="help" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" VerticalAlignment="Top"
+                                            Classes="secondary"
+                                            Classes.danger="{Binding FixIsUndo}"
+                                            Content="{Binding FixLabel}"
+                                            IsVisible="{Binding HasFix}"
+                                            IsEnabled="{Binding CanFix}"
+                                            Padding="12,6" FontSize="12"
+                                            Command="{Binding $parent[ItemsControl].DataContext.FixCommand}"
+                                            CommandParameter="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </Border>
+
+            <!-- ANDROID_HOME editor -->
+            <Border Classes="panel" IsVisible="{Binding IsEditingAndroidHome}">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="phead" Text="SET ANDROID_HOME" />
+                    <TextBlock Classes="help"
+                               Text="Written to your user environment — no admin rights needed. Already-open terminals keep the old value until they're restarted." />
+                    <TextBlock Classes="help" Text="{Binding AndroidHomeHint}"
+                               IsVisible="{Binding AndroidHomeHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Text="{Binding AndroidHomeInput}"
+                                 PlaceholderText="e.g. C:\Users\you\AppData\Local\Android\Sdk" />
+                        <Button Grid.Column="1" Classes="secondary" Content="Browse…"
+                                Command="{Binding BrowseForAndroidHomeCommand}" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Classes="primary" Content="Save"
+                                Command="{Binding SaveAndroidHomeCommand}" />
+                        <Button Classes="secondary" Content="Cancel"
+                                Command="{Binding CancelEditAndroidHomeCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- PATH change confirmation: the whole before/after, because this is somebody's PATH -->
+            <Border Classes="panel" IsVisible="{Binding IsConfirmingPathChange}">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="phead" Text="CONFIRM PATH CHANGE" />
+                    <TextBlock Classes="field" Text="{Binding PathChangeHeading}" TextWrapping="Wrap" />
+                    <TextBlock Classes="help"
+                               Text="Your user PATH only. Every other entry is left exactly as it is — including any %VARIABLES%, which stay unexpanded." />
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="phead" Text="BEFORE" FontSize="10" />
+                        <Border Background="#12000000" CornerRadius="6" Padding="10,8"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                            <TextBlock Text="{Binding PathBefore}" Classes="mono"
+                                       Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="phead" Text="AFTER" FontSize="10" />
+                        <Border Background="#1A4ADE80" CornerRadius="6" Padding="10,8"
+                                BorderBrush="{StaticResource OkBrush}" BorderThickness="1">
+                            <TextBlock Text="{Binding PathAfter}" Classes="mono" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Classes="primary" Content="Apply"
+                                Command="{Binding ConfirmPathChangeCommand}" />
+                        <Button Classes="secondary" Content="Cancel"
+                                Command="{Binding CancelPathChangeCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                       Classes.ok="{Binding !MessageIsError}"
+                       Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                       IsVisible="{Binding HasMessage}" />
 
         </StackPanel>
     </ScrollViewer>

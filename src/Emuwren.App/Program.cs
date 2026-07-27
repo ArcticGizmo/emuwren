@@ -27,6 +27,12 @@ internal static class Program
             return 0;
         }
 
+        // `emuwren doctor` prints the same setup checks Home shows, without a window. The quickest way
+        // to see what Emuwren thinks of a machine, and the only way to check it over a remote shell.
+        // Read-only: it never writes to the environment.
+        if (args.Length > 0 && args[0] == "doctor")
+            return Doctor();
+
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         return 0;
     }
@@ -36,4 +42,29 @@ internal static class Program
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
+
+    /// <summary>
+    /// Print every setup check. Exit code is the number of outright problems, so this is usable as a
+    /// gate in a script (warnings don't count — they're informational by definition).
+    /// </summary>
+    static int Doctor()
+    {
+        var report = new AppServices().Doctor.Run();
+
+        foreach (var check in report.Checks)
+        {
+            var mark = check.State switch
+            {
+                Core.Doctor.CheckState.Ok => "[ ok ]",
+                Core.Doctor.CheckState.Warning => "[warn]",
+                _ => "[FAIL]",
+            };
+            Console.WriteLine($"{mark} {check.Title}");
+            Console.WriteLine($"       {check.Detail}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine(report.AllClear ? "Everything's set up." : $"{report.ProblemCount} problem(s).");
+        return report.ProblemCount;
+    }
 }
