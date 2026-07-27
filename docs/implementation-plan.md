@@ -397,27 +397,45 @@ round-trip (incl. comments and unknown keys surviving a write). Services against
 ### M6 — Teardown ✅
 *Goal: reverse setup, so setup can be tested more than once.*
 
-A **Danger** section in the nav holding one page, behind a red banner. Six actions, each showing the
-concrete thing it would destroy:
+A **Danger** section in the nav holding one page, behind a red banner. Eight actions, each showing the
+concrete thing it would destroy — with its size, where that's the deciding factor:
 
 | Action | Reverses |
 | --- | --- |
 | Delete every virtual device | `emulator create` — **and the disk images**, which is unrecoverable |
 | Remove `platform-tools` from PATH | the PATH fix on Home |
-| Clear `ANDROID_HOME` | the `ANDROID_HOME` fix on Home |
+| Clear `ANDROID_HOME` for you | the user-scope `ANDROID_HOME` fix on Home |
+| Clear `ANDROID_HOME` for everyone | a machine-wide value, **via UAC** |
 | Clear `ANDROID_SDK_ROOT` | a legacy variable Emuwren never sets, but can clear |
+| **Delete the SDK** | every SDK install — `%LOCALAPPDATA%\Android` plus any custom root. **7.8 GB here** |
 | Uninstall the Android CLI | the winget install |
-| Delete the CLI's data | `%USERPROFILE%\.android\cli` — the bundled JRE and `main.jar` |
+| Delete the CLI's data | `%USERPROFILE%\.android\{bin,cache,cli}` — payload and cached index |
 
 Two gates before anything runs: at least one action ticked **and** the phrase `TEARDOWN` typed. The service
 re-checks the phrase itself, so a mis-wired command can't get through.
 
-**What it honestly can't do.** A machine-scope value needs elevation, which Emuwren never asks for. Those
-rows are shown as *blocked* with the reason, and if a user-scope value is cleared while a machine-scope one
-survives, the outcome says so rather than reporting a bare success — a teardown that silently leaves
-something behind is worse than one that refuses, because the next setup test starts from a state you believe
-you cleared. **On this machine that applies to `ANDROID_HOME`**, which lives in `HKLM`: teardown cannot
-produce an "`ANDROID_HOME` unset" state without admin.
+**Machine scope, and the reversal of the user-scope-only decision.** Setting or clearing a machine-wide
+`ANDROID_HOME` needs elevation, and is now supported on request — Home has a "for everyone" tick, and
+teardown has its own machine-scope row. Both go through `IElevationRunner`, which shells out to the Windows
+built-ins `setx /M` and `reg delete` under ShellExecute's `runas` verb.
+
+Deliberately **not** implemented by re-launching Emuwren elevated with a special argument: that would mean
+adding a mutating headless entry point, which is precisely what the teardown rule forbids. `setx` and `reg`
+already exist and add no new surface to this app.
+
+An elevated call can't capture output (ShellExecute forbids redirection), so **every machine-scope write is
+verified by reading the value back**. Declining the UAC prompt is reported as a decision — "you dismissed the
+prompt, nothing changed" — not as an error.
+
+**What it still won't pretend about.** Clearing a user-scope value while a machine-scope one survives says so
+rather than reporting a bare success: a teardown that silently leaves something behind is worse than one that
+refuses, because the next setup test starts from a state you believe you cleared.
+
+**A bug this found.** The CLI relocated its own payload mid-development, from
+`.android\cli\bundles\<hash>\{jre,main.jar}` to `.android\bin\android-cli.exe` with a separate
+`.android\cache`. The original single hardcoded path silently stopped matching, so a real teardown run left
+~80 MB of CLI payload behind while reporting success. `TeardownPaths.CliDataCandidates` now lists all three
+layouts and removes whichever exist.
 
 Actions run in a fixed reverse-of-setup order regardless of selection order — AVDs first, while adb and the
 CLI still exist to check them; the CLI last, since uninstalling it first would leave the earlier steps unable
@@ -432,9 +450,13 @@ be added — a headless way to *run* it is exactly how it would get run by accid
 `emuwren teardown-status` prints what teardown would find and **nothing else**: inspection only, with no code
 path to execution. That's the read-only way to check state without opening the app.
 
-*Exit:* 348 tests green, including a round trip that tears everything down and confirms inspection agrees
-it's clean. Verified read-only against this machine via `teardown-status`. 🔍 **Actually running it is yours
-to do** — by design, it can only be done by hand.
+*Exit:* 362 tests green, including a round trip that tears everything down and confirms inspection agrees
+it's clean, and coverage of the declined-UAC path. Verified read-only against this machine via
+`teardown-status`.
+
+**Confirmed working in anger.** A real teardown run (by hand, as designed) removed the AVD, the `PATH`
+entry and the CLI; `doctor` then correctly reported the torn-down state, and `debug.keystore` and `adbkey`
+both survived. That run is also what exposed the CLI-payload path bug above.
 
 ### M5 — Polish & first release (partly done)
 

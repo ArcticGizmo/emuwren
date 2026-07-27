@@ -17,11 +17,16 @@ this repo can roll back:
 
 | Action | What it actually destroys |
 | --- | --- |
-| Clear `ANDROID_HOME` / `ANDROID_SDK_ROOT` | Real `HKCU\Environment` values. Every Android tool on the machine loses the SDK. |
+| Clear `ANDROID_HOME` / `ANDROID_SDK_ROOT` (user) | Real `HKCU\Environment` values. Every Android tool on the machine loses the SDK. |
+| Clear `ANDROID_HOME` (everyone) | Real `HKLM` value, **via a UAC prompt**. Affects every account on the PC. |
 | Remove the `PATH` entry | A real user `PATH` write. |
 | Uninstall the Android CLI | Removes the tool the whole app depends on. |
-| Delete the CLI's data | `%USERPROFILE%\.android\cli` — the bundled JRE and `main.jar`. |
+| Delete the CLI's data | `%USERPROFILE%\.android\{bin,cache,cli}` — the CLI's payload and cached index. |
+| **Delete the SDK** | `%LOCALAPPDATA%\Android` and any custom SDK root — **7.8 GB on this machine**. Every platform, build-tool and system image. Recovering it means re-downloading all of it. |
 | Delete all AVDs | `%USERPROFILE%\.android\avd\*` — **including emulator disk images and their user data**, which is not recoverable. |
+
+`debug.keystore` and `adbkey` are deliberately **never** deleted (`TeardownPaths.Preserved`) — losing the
+keystore means installed debug apps can't be updated, only uninstalled. Don't "tidy up" `.android` wholesale.
 
 **Therefore:**
 
@@ -38,7 +43,15 @@ this repo can roll back:
   work in general.
 
 The same applies to anything that writes the environment (`WindowsEnvironmentEditor.SetUserVariable`,
-`WriteRawUserPath`): production code only, driven by a real user click, never from a test or a probe.
+`WriteRawUserPath`, `SetMachineVariable`): production code only, driven by a real user click, never from a
+test or a probe. `SetMachineVariable` additionally raises a **UAC prompt** — never call it speculatively,
+and never call it to "check whether elevation works".
+
+**Real deletion targets are always injected, never resolved in place.** `TeardownPaths.ForThisMachine()` is
+called from exactly one line — the composition root in `AppServices`. Everything else takes a
+`TeardownPaths` as data, so a test physically cannot be pointed at the developer's home directory. Keep it
+that way; an earlier version read `%USERPROFILE%` from a static property, which would have made a single
+careless test destructive.
 
 ---
 

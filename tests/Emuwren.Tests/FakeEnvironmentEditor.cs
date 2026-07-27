@@ -1,4 +1,5 @@
 using Emuwren.Core.Env;
+using Emuwren.Core.Processes;
 
 namespace Emuwren.Tests;
 
@@ -46,9 +47,42 @@ public sealed class FakeEnvironmentEditor : IEnvironmentEditor
         return this;
     }
 
+    /// <summary>
+    /// What a machine-scope write should pretend the UAC prompt did. Defaults to the user accepting; set it
+    /// to <see cref="ElevationOutcome.Declined"/> to exercise the "changed their mind" path.
+    /// </summary>
+    public ElevationOutcome MachineWriteOutcome { get; set; } = ElevationOutcome.Completed;
+
+    /// <summary>Exit code the elevated command reports, when it runs at all.</summary>
+    public int MachineWriteExitCode { get; set; }
+
+    /// <summary>Machine-scope writes attempted, in order — so a declined prompt can be shown to write nothing.</summary>
+    public List<(string Name, string? Value)> MachineWrites { get; } = [];
+
     public string? GetUserVariable(string name) => Lookup(_user, name);
 
     public string? GetMachineVariable(string name) => Lookup(_machine, name);
+
+    public ElevationResult SetMachineVariable(string name, string? value)
+    {
+        MachineWrites.Add((name, value));
+
+        // Mirror the real editor: nothing to delete means no prompt and no work.
+        if (string.IsNullOrEmpty(value) && Lookup(_machine, name) is null)
+            return new ElevationResult(ElevationOutcome.Completed, 0);
+
+        if (MachineWriteOutcome != ElevationOutcome.Completed)
+            return new ElevationResult(MachineWriteOutcome, -1,
+                MachineWriteOutcome == ElevationOutcome.Failed ? "elevation failed" : null);
+
+        if (MachineWriteExitCode == 0)
+        {
+            if (string.IsNullOrEmpty(value)) _machine.Remove(name);
+            else _machine[name] = value;
+        }
+
+        return new ElevationResult(ElevationOutcome.Completed, MachineWriteExitCode);
+    }
 
     public void SetUserVariable(string name, string? value)
     {

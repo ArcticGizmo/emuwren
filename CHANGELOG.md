@@ -12,8 +12,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Setup checks with fixes attached.** Home reports the Android CLI, `ANDROID_HOME`, `platform-tools`
   on your PATH, and adb — each with a button that fixes it.
 - **Installs the Android CLI for you**, via winget or Google's own installer. No admin rights either way.
-- **Sets `ANDROID_HOME` and extends your PATH** at user scope, so no UAC prompt. Both PATH edits show
-  you the full before and after first.
+- **Sets `ANDROID_HOME` and extends your PATH.** User scope by default, so no UAC prompt; tick "for
+  everyone" to set it machine-wide and Windows will ask. Both PATH edits show you the full before and
+  after first.
 - **A real SDK manager.** All ~600 packages, grouped by category and API level, searchable, with
   multi-select install and remove and live download progress.
 - **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD,
@@ -21,10 +22,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Start, cold boot, stop, wipe, and screenshot** your virtual devices.
 - **A live logcat** with a severity floor and a tag/message filter. Stack frames survive the filter,
   which is the point of having one.
-- **Teardown.** A Danger section that undoes setup — clears the environment variables and the PATH entry,
-  uninstalls the CLI, deletes its data, and deletes every virtual device — so setting things up can be
-  tested more than once. Needs a tick *and* a typed confirmation, and it tells you what it can't undo
-  rather than pretending.
+- **Teardown.** A Danger section that undoes setup — clears the environment variables (yours or everyone's)
+  and the PATH entry, uninstalls the CLI, deletes its data, deletes the SDK, and deletes every virtual
+  device — so setting things up can be tested more than once. Needs a tick *and* a typed confirmation, and
+  it tells you what it can't undo rather than pretending.
+- **Sizes on the destructive actions**, because "delete the SDK" is a different decision at 200 MB and at
+  8 GB. Your `debug.keystore` and `adbkey` are never touched.
 - **`emuwren doctor`** prints the same setup checks headlessly and exits with the problem count.
 - **`emuwren teardown-status`** prints what teardown would find, and nothing else.
 - **A "what's new" window** after an update, and update notifications with in-app install.

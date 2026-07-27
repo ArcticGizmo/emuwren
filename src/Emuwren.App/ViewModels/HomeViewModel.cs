@@ -8,6 +8,7 @@ using Emuwren.Core.Cli;
 using Emuwren.Core.Doctor;
 using Emuwren.Core.Env;
 using Emuwren.Core.Operations;
+using Emuwren.Core.Processes;
 
 namespace Emuwren.App.ViewModels;
 
@@ -59,6 +60,21 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
     /// <summary>Where the suggestion came from, so the user knows why that path is pre-filled.</summary>
     [ObservableProperty] private string _androidHomeHint = "";
+
+    /// <summary>
+    /// Write <c>ANDROID_HOME</c> for every user instead of just this one. Off by default, because the
+    /// user-scope write needs no elevation — turning it on means a UAC prompt.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveAndroidHomeLabel), nameof(AndroidHomeScopeHint))]
+    private bool _setAndroidHomeForEveryone;
+
+    public string SaveAndroidHomeLabel => SetAndroidHomeForEveryone ? "Save for everyone…" : "Save";
+
+    /// <summary>Explains the consequence of the scope choice, including that Windows will ask.</summary>
+    public string AndroidHomeScopeHint => SetAndroidHomeForEveryone
+        ? "Writes the machine-wide value, so every account on this PC sees it. Windows will ask for administrator rights."
+        : "Writes your user's value only — no administrator rights needed. It takes precedence over any machine-wide value.";
 
     // --- PATH change confirmation ---
 
@@ -223,16 +239,49 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
     private async Task SaveAndroidHomeAsync()
     {
         var path = AndroidHomeInput.Trim();
+        var everyone = SetAndroidHomeForEveryone;
+
         try
         {
             // Refuse a path that isn't there. A typo'd ANDROID_HOME is worse than an unset one: every
             // tool downstream then fails in its own confusing way instead of saying "not configured".
-            await AppServices.RunAsync(() => _services.Environment.SetAndroidHome(path));
+            if (everyone)
+            {
+                // Raises UAC. Runs on a worker so the prompt doesn't block the UI thread.
+                var result = await AppServices.RunAsync(
+                    () => _services.Environment.SetAndroidHomeForEveryone(path));
+
+                switch (result.Outcome)
+                {
+                    case ElevationOutcome.Declined:
+                        // Not a failure — they were asked and said no.
+                        Fail("You dismissed the administrator prompt, so nothing was changed. " +
+                             "Untick “for everyone” to set it for just your user instead.");
+                        return;
+
+                    case ElevationOutcome.Failed:
+                        Fail(result.Error ?? "Couldn't set ANDROID_HOME for everyone.");
+                        return;
+
+                    default:
+                        if (result.ExitCode != 0)
+                        {
+                            Fail($"The elevated command exited {result.ExitCode}; ANDROID_HOME may not have been set.");
+                            return;
+                        }
+                        break;
+                }
+            }
+            else
+            {
+                await AppServices.RunAsync(() => _services.Environment.SetAndroidHome(path));
+            }
 
             IsEditingAndroidHome = false;
+            var scope = everyone ? "for everyone" : "for you";
             Note(_services.Environment.LooksLikeSdk(path)
-                ? $"ANDROID_HOME set to {path}. Open a new terminal for it to take effect."
-                : $"ANDROID_HOME set to {path} — but it doesn't look like an SDK. Double-check the path.");
+                ? $"ANDROID_HOME set to {path} {scope}. Open a new terminal for it to take effect."
+                : $"ANDROID_HOME set to {path} {scope} — but it doesn't look like an SDK. Double-check the path.");
             _services.NotifyStateChanged();
         }
         catch (Exception ex)

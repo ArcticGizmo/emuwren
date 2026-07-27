@@ -1,3 +1,5 @@
+using Emuwren.Core.Processes;
+
 namespace Emuwren.Core.Env;
 
 /// <summary>Which scope a variable (or a <c>PATH</c> entry) actually came from.</summary>
@@ -16,11 +18,13 @@ public enum VariableScope
 /// <summary>
 /// Reads and writes environment variables.
 ///
-/// <b>Writes are user scope only</b>, deliberately: setting <c>ANDROID_HOME</c> and extending the user
-/// <c>PATH</c> never needs elevation, so Emuwren never asks for it. <b>Reads span both scopes</b>, because
-/// they have to — an Android Studio installer commonly sets <c>ANDROID_HOME</c> machine-wide, and a tool
-/// that only looked at <c>HKCU</c> would report "not set" while every other program on the machine sees it
-/// perfectly well.
+/// <b>Reads span both scopes</b>, because they have to — an Android Studio installer commonly sets
+/// <c>ANDROID_HOME</c> machine-wide, and a tool that only looked at <c>HKCU</c> would report "not set" while
+/// every other program on the machine sees it perfectly well.
+///
+/// <b>User-scope writes never need elevation</b>, so they're the default and go through silently.
+/// <b>Machine-scope writes always do</b> — <see cref="SetMachineVariable"/> raises a UAC prompt, and can be
+/// declined. Nothing calls it unless the user explicitly asked for "everyone".
 ///
 /// The <c>PATH</c> methods work on the <b>raw</b>, unexpanded value. That distinction is a large part of
 /// why this interface exists — see <see cref="ReadRawUserPath"/>.
@@ -40,8 +44,19 @@ public interface IEnvironmentEditor
     string? GetEffectiveVariable(string name)
         => GetUserVariable(name) ?? GetMachineVariable(name);
 
-    /// <summary>Set (or, with a null/empty value, delete) a user variable.</summary>
+    /// <summary>Set (or, with a null/empty value, delete) a user variable. No elevation needed.</summary>
     void SetUserVariable(string name, string? value);
+
+    /// <summary>
+    /// Set (or, with a null/empty value, delete) a <b>machine-wide</b> variable, raising a UAC prompt.
+    /// </summary>
+    /// <remarks>
+    /// Verified by reading the value back afterwards, not by trusting an exit code: an elevated call runs
+    /// through ShellExecute, which can't capture output, so reading state back is the only evidence
+    /// available. A declined prompt comes back as <see cref="ElevationOutcome.Declined"/> rather than an
+    /// error — the user is allowed to change their mind at the prompt.
+    /// </remarks>
+    ElevationResult SetMachineVariable(string name, string? value);
 
     /// <summary>
     /// The user <c>PATH</c> exactly as stored, with <c>%VARS%</c> left <b>unexpanded</b>.

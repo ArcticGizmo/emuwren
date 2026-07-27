@@ -2,6 +2,16 @@ using Emuwren.Core.Processes;
 
 namespace Emuwren.Core.Env;
 
+/// <summary>Which scope an environment change should be written at.</summary>
+public enum WriteScope
+{
+    /// <summary>This user only (<c>HKCU</c>). No elevation.</summary>
+    CurrentUser,
+
+    /// <summary>Every user on the machine (<c>HKLM</c>). Raises a UAC prompt.</summary>
+    Everyone,
+}
+
 /// <summary>A proposed <c>PATH</c> change, so it can be shown before it's made.</summary>
 /// <param name="Before">The raw <c>PATH</c> as stored now.</param>
 /// <param name="After">What it would become.</param>
@@ -81,13 +91,32 @@ public sealed class EnvironmentService(IEnvironmentEditor editor, IFileProbe pro
                                  || probe.FileExists(Path.Combine(directory, marker)));
 
     /// <summary>
-    /// Point <c>ANDROID_HOME</c> at <paramref name="path"/>.
+    /// Point <c>ANDROID_HOME</c> at <paramref name="path"/> for the current user. No elevation.
     /// </summary>
     /// <param name="allowMissing">Permits a directory that doesn't exist yet. Off by default: setting the
     /// variable to a typo is worse than not setting it, because everything downstream then fails
     /// confusingly rather than saying "not configured".</param>
     /// <exception cref="ArgumentException">The path is blank, or missing and <paramref name="allowMissing"/> is false.</exception>
     public void SetAndroidHome(string path, bool allowMissing = false)
+        => editor.SetUserVariable(AndroidHomeVar, Validated(path, allowMissing));
+
+    /// <summary>
+    /// Point <c>ANDROID_HOME</c> at <paramref name="path"/> for <b>every user on the machine</b>. Raises a
+    /// UAC prompt, which the user may decline.
+    /// </summary>
+    /// <remarks>
+    /// Worth having despite the prompt: a machine-wide value is what an Android Studio install writes, so
+    /// it's the scope some setups expect — and once one exists, a user-scope value only shadows it, which is
+    /// confusing to debug. Setting it at the same scope keeps the machine's story straight.
+    /// </remarks>
+    public ElevationResult SetAndroidHomeForEveryone(string path, bool allowMissing = false)
+        => editor.SetMachineVariable(AndroidHomeVar, Validated(path, allowMissing));
+
+    /// <summary>Clear the machine-wide <c>ANDROID_HOME</c>. Raises a UAC prompt.</summary>
+    public ElevationResult ClearMachineAndroidHome() => editor.SetMachineVariable(AndroidHomeVar, null);
+
+    /// <summary>Trim and sanity-check a proposed SDK path.</summary>
+    string Validated(string path, bool allowMissing)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("Give a path to the Android SDK.");
@@ -96,7 +125,7 @@ public sealed class EnvironmentService(IEnvironmentEditor editor, IFileProbe pro
         if (!allowMissing && !probe.DirectoryExists(trimmed))
             throw new ArgumentException($"“{trimmed}” doesn't exist.");
 
-        editor.SetUserVariable(AndroidHomeVar, trimmed);
+        return trimmed;
     }
 
     /// <summary>What adding the <c>platform-tools</c> entry would do, without doing it.</summary>

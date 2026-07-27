@@ -54,7 +54,7 @@
                 <StackPanel Spacing="12">
                     <TextBlock Classes="phead" Text="SET ANDROID_HOME" />
                     <TextBlock Classes="help"
-                               Text="Written to your user environment — no admin rights needed. Already-open terminals keep the old value until they're restarted." />
+                               Text="Already-open terminals keep the old value until they're restarted." />
                     <TextBlock Classes="help" Text="{Binding AndroidHomeHint}"
                                IsVisible="{Binding AndroidHomeHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -63,8 +63,17 @@
                         <Button Grid.Column="1" Classes="secondary" Content="Browse…"
                                 Command="{Binding BrowseForAndroidHomeCommand}" />
                     </Grid>
+
+                    <!-- Scope. Off by default: the user-scope write needs no elevation. -->
+                    <StackPanel Spacing="6">
+                        <CheckBox IsChecked="{Binding SetAndroidHomeForEveryone}"
+                                  Foreground="{StaticResource FgBrush}"
+                                  Content="Set it for everyone on this PC (needs administrator rights)" />
+                        <TextBlock Classes="help" Text="{Binding AndroidHomeScopeHint}" Margin="26,0,0,0" />
+                    </StackPanel>
+
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Classes="primary" Content="Save"
+                        <Button Classes="primary" Content="{Binding SaveAndroidHomeLabel}"
                                 Command="{Binding SaveAndroidHomeCommand}" />
                         <Button Classes="secondary" Content="Cancel"
                                 Command="{Binding CancelEditAndroidHomeCommand}" />

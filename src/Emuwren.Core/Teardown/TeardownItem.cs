@@ -11,6 +11,9 @@ public enum TeardownAction
     /// <summary>Delete the user-scope <c>ANDROID_HOME</c>.</summary>
     ClearAndroidHome,
 
+    /// <summary>Delete the machine-wide <c>ANDROID_HOME</c>. Raises a UAC prompt.</summary>
+    ClearMachineAndroidHome,
+
     /// <summary>Delete the user-scope <c>ANDROID_SDK_ROOT</c> (the deprecated variable).</summary>
     ClearLegacySdkRoot,
 
@@ -25,6 +28,12 @@ public enum TeardownAction
 
     /// <summary>Delete every AVD, including its disk images and user data.</summary>
     DeleteAllAvds,
+
+    /// <summary>
+    /// Delete the SDK itself — <c>%LOCALAPPDATA%\Android</c> and, if it lives elsewhere, the resolved SDK
+    /// root. Typically the largest thing on this page by orders of magnitude.
+    /// </summary>
+    DeleteSdkDirectory,
 }
 
 /// <summary>

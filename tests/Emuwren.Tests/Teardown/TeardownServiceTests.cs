@@ -6,6 +6,7 @@ using Emuwren.Core.Processes;
 using Emuwren.Core.Settings;
 using Emuwren.Core.Teardown;
 using Emuwren.Tests.Emulator;
+using ElevationOutcome = Emuwren.Core.Processes.ElevationOutcome;
 
 namespace Emuwren.Tests.Teardown;
 
@@ -20,24 +21,42 @@ namespace Emuwren.Tests.Teardown;
 /// </summary>
 public class TeardownServiceTests : IDisposable
 {
-    const string Sdk = @"C:\sdk";
     const string CliExe = @"C:\winget\android.exe";
     const string Winget = @"C:\winget\winget.exe";
 
     readonly TempAvdHome _avds = new();
-    readonly string _cliData;
+
+    /// <summary>Temp stand-ins for the real directories. The service deletes these recursively.</summary>
+    readonly string _sandbox;
+    readonly TeardownPaths _paths;
 
     public TeardownServiceTests()
     {
-        // A temp stand-in for %USERPROFILE%\.android\cli. The service deletes this recursively, so it
-        // must never be the real one.
-        _cliData = Path.Combine(Path.GetTempPath(), "emuwren-clidata-" + Guid.NewGuid().ToString("N"));
+        _sandbox = Path.Combine(Path.GetTempPath(), "emuwren-teardown-" + Guid.NewGuid().ToString("N"));
+        _paths = new TeardownPaths(
+            AndroidUserHome: Path.Combine(_sandbox, ".android"),
+            LocalAppDataAndroid: Path.Combine(_sandbox, "LocalAppData", "Android"));
     }
+
+    /// <summary>The current CLI payload directory, as version 1.0 lays it out today.</summary>
+    string CliBin => Path.Combine(_paths.AndroidUserHome, "bin");
+
+    /// <summary>The legacy CLI payload directory, which the launcher migrated away from mid-development.</summary>
+    string CliLegacy => Path.Combine(_paths.AndroidUserHome, "cli");
+
+    string SdkRoot => Path.Combine(_paths.LocalAppDataAndroid, "Sdk");
 
     public void Dispose()
     {
         _avds.Dispose();
-        try { if (Directory.Exists(_cliData)) Directory.Delete(_cliData, recursive: true); } catch { }
+        try { if (Directory.Exists(_sandbox)) Directory.Delete(_sandbox, recursive: true); } catch { }
+    }
+
+    /// <summary>Create a directory with a file of roughly <paramref name="bytes"/> in it.</summary>
+    static void Populate(string directory, int bytes = 64)
+    {
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "payload.bin"), new byte[bytes]);
     }
 
     sealed record Rig(
@@ -47,27 +66,34 @@ public class TeardownServiceTests : IDisposable
         FakeFileProbe Probe);
 
     Rig Build(
-        string? userAndroidHome = Sdk,
+        string? userAndroidHome = null,
         string? machineAndroidHome = null,
         string? userPath = @"C:\a;%ANDROID_HOME%\platform-tools",
         string? machinePath = "",
         bool cliInstalled = true,
         bool hasWinget = true,
         bool cliDataExists = true,
+        bool legacyCliData = false,
+        bool sdkExists = true,
         bool uninstallWorks = true)
     {
-        var probe = new FakeFileProbe().WithDirectory(Path.Combine(Sdk, "platform-tools"));
+        // Default ANDROID_HOME to the sandbox SDK, so the SDK-deletion path is exercised against temp files.
+        userAndroidHome ??= SdkRoot;
+
+        var probe = new FakeFileProbe().WithDirectory(Path.Combine(userAndroidHome, "platform-tools"));
         if (hasWinget) probe.WithFile(Winget);
         if (cliInstalled) probe.WithFile(CliExe);
-        if (cliDataExists)
+
+        if (cliDataExists) Populate(CliBin);
+        if (legacyCliData) Populate(Path.Combine(CliLegacy, "bundles"));
+        if (sdkExists)
         {
-            Directory.CreateDirectory(Path.Combine(_cliData, "bundles"));
-            File.WriteAllText(Path.Combine(_cliData, "bundles", "main.jar"), "not really a jar");
-            probe.WithDirectory(_cliData);
+            Populate(Path.Combine(SdkRoot, "platform-tools"));
+            Populate(Path.Combine(SdkRoot, "platforms"));
         }
 
         var editor = new FakeEnvironmentEditor().WithPath(userPath).WithMachinePath(machinePath);
-        if (userAndroidHome is not null) editor.WithVariable(EnvironmentService.AndroidHomeVar, userAndroidHome);
+        editor.WithVariable(EnvironmentService.AndroidHomeVar, userAndroidHome);
         if (machineAndroidHome is not null)
             editor.WithMachineVariable(EnvironmentService.AndroidHomeVar, machineAndroidHome);
 
@@ -91,7 +117,7 @@ public class TeardownServiceTests : IDisposable
         var adb = new AdbService(process, tools);
 
         var service = new TeardownService(editor, environment, cli, locator, _avds.Store, adb,
-            process, probe, Context, () => _cliData);
+            process, probe, Context, _paths);
 
         return new Rig(service, editor, process, probe);
     }
@@ -107,11 +133,12 @@ public class TeardownServiceTests : IDisposable
         var rig = Build();
 
         var ex = Assert.Throws<ArgumentException>(() => rig.Service.Execute(
-            [TeardownAction.ClearAndroidHome], "yes please"));
+            [TeardownAction.ClearAndroidHome, TeardownAction.DeleteSdkDirectory], "yes please"));
 
         Assert.Contains(TeardownService.ConfirmationPhrase, ex.Message);
         // And nothing happened.
-        Assert.Equal(Sdk, rig.Editor.GetUserVariable(EnvironmentService.AndroidHomeVar));
+        Assert.Equal(SdkRoot, rig.Editor.GetUserVariable(EnvironmentService.AndroidHomeVar));
+        Assert.True(Directory.Exists(SdkRoot));
     }
 
     [Fact]
@@ -128,16 +155,21 @@ public class TeardownServiceTests : IDisposable
     public void Inspecting_changes_nothing()
     {
         // The page calls this on every visit, so it had better be inert.
-        var rig = Build();
+        _avds.Add("medium_phone");
+        var rig = Build(machineAndroidHome: @"C:\machine\sdk");
         var pathBefore = rig.Editor.RawPath;
 
         rig.Service.Inspect();
         rig.Service.Inspect();
 
-        Assert.Equal(Sdk, rig.Editor.GetUserVariable(EnvironmentService.AndroidHomeVar));
+        Assert.Equal(SdkRoot, rig.Editor.GetUserVariable(EnvironmentService.AndroidHomeVar));
         Assert.Equal(pathBefore, rig.Editor.RawPath);
         Assert.Equal(0, rig.Editor.PathWrites);
-        Assert.True(Directory.Exists(_cliData));
+        Assert.True(Directory.Exists(CliBin));
+        Assert.True(Directory.Exists(SdkRoot));
+        Assert.Single(_avds.Store.List());
+        // Above all: inspection must never raise a UAC prompt.
+        Assert.Empty(rig.Editor.MachineWrites);
     }
 
     [Fact]
@@ -156,10 +188,34 @@ public class TeardownServiceTests : IDisposable
         _avds.Add("medium_phone");
         var items = Build().Service.Inspect();
 
-        Assert.Contains(Sdk, Item(items, TeardownAction.ClearAndroidHome).Detail);
+        Assert.Contains(SdkRoot, Item(items, TeardownAction.ClearAndroidHome).Detail);
         Assert.Contains("medium_phone", Item(items, TeardownAction.DeleteAllAvds).Detail);
-        Assert.Contains(_cliData, Item(items, TeardownAction.DeleteCliData).Detail);
+        Assert.Contains(CliBin, Item(items, TeardownAction.DeleteCliData).Detail);
         Assert.Contains(CliExe, Item(items, TeardownAction.UninstallCli).Detail);
+        Assert.Contains(_paths.LocalAppDataAndroid, Item(items, TeardownAction.DeleteSdkDirectory).Detail);
+    }
+
+    [Fact]
+    public void Inspection_reports_how_big_the_sdk_is()
+    {
+        // "Delete the SDK" is a very different decision at 200 MB and at 8 GB, and it's agreed to on the
+        // strength of one line of text.
+        Directory.CreateDirectory(SdkRoot);
+        File.WriteAllBytes(Path.Combine(SdkRoot, "big.bin"), new byte[3 * 1024 * 1024]);
+
+        var detail = Item(Build(sdkExists: false).Service.Inspect(), TeardownAction.DeleteSdkDirectory).Detail;
+
+        Assert.Contains("MB", detail);
+    }
+
+    [Fact]
+    public void Deleting_the_cli_data_says_what_it_is_leaving_alone()
+    {
+        // The debug keystore is the one thing under .android you really don't want silently removed.
+        var detail = Item(Build().Service.Inspect(), TeardownAction.DeleteCliData).Detail;
+
+        Assert.Contains("debug.keystore", detail);
+        Assert.Contains("adbkey", detail);
     }
 
     [Fact]
@@ -173,7 +229,7 @@ public class TeardownServiceTests : IDisposable
     // --- ANDROID_HOME ---
 
     [Fact]
-    public void Clears_a_user_scope_android_home()
+    public void Clears_a_user_scope_android_home_without_elevating()
     {
         var rig = Build();
 
@@ -181,29 +237,16 @@ public class TeardownServiceTests : IDisposable
             [TeardownAction.ClearAndroidHome], TeardownService.ConfirmationPhrase).Single();
 
         Assert.True(outcome.Succeeded);
-        Assert.Contains(Sdk, outcome.Message);
+        Assert.Contains(SdkRoot, outcome.Message);
         Assert.Null(rig.Editor.GetUserVariable(EnvironmentService.AndroidHomeVar));
+        // A user-scope write must never raise a prompt.
+        Assert.Empty(rig.Editor.MachineWrites);
     }
 
     [Fact]
-    public void A_machine_scope_android_home_is_reported_as_unclearable_rather_than_offered()
+    public void Clearing_a_shadowing_user_value_says_the_machine_one_survives()
     {
-        // This is the case on the development machine: ANDROID_HOME lives in HKLM. Offering to "clear" it
-        // would remove a user override that doesn't exist and leave the machine exactly as it was.
-        var rig = Build(userAndroidHome: null, machineAndroidHome: Sdk);
-
-        var item = Item(rig.Service.Inspect(), TeardownAction.ClearAndroidHome);
-
-        Assert.False(item.Available);
-        Assert.Contains("admin", item.Blocker!);
-        Assert.Contains("whole machine", item.Detail);
-    }
-
-    [Fact]
-    public void Clearing_reports_a_surviving_machine_value_instead_of_a_bare_success()
-    {
-        // A teardown that silently leaves the value behind is worse than one that refuses: the next setup
-        // test starts from a state you believe you cleared.
+        // Otherwise it reads as "ANDROID_HOME is now unset", which isn't true — the machine value reappears.
         var rig = Build(userAndroidHome: @"C:\user\sdk", machineAndroidHome: @"C:\machine\sdk");
 
         var outcome = rig.Service.Execute(
@@ -215,26 +258,98 @@ public class TeardownServiceTests : IDisposable
     }
 
     [Fact]
-    public void Clearing_an_unset_variable_that_survives_machine_wide_is_not_a_success()
+    public void The_user_row_points_at_the_machine_row_when_thats_where_the_value_lives()
     {
-        var rig = Build(userAndroidHome: null, machineAndroidHome: Sdk);
+        // The case on the development machine: ANDROID_HOME is in HKLM and HKCU has nothing, so clearing
+        // the user copy would achieve precisely nothing.
+        var rig = Build(userAndroidHome: "", machineAndroidHome: @"C:\machine\sdk");
 
-        var outcome = rig.Service.Execute(
-            [TeardownAction.ClearAndroidHome], TeardownService.ConfirmationPhrase).Single();
+        var item = Item(rig.Service.Inspect(), TeardownAction.ClearAndroidHome);
 
-        Assert.False(outcome.Succeeded);
-        Assert.Contains("admin", outcome.Message);
+        Assert.False(item.Available);
+        Assert.Contains("row below", item.Detail);
     }
 
     [Fact]
     public void An_already_unset_variable_reads_as_done()
     {
-        var rig = Build(userAndroidHome: null);
+        var rig = Build(userAndroidHome: "");
 
         var item = Item(rig.Service.Inspect(), TeardownAction.ClearAndroidHome);
 
         Assert.True(item.AlreadyDone);
         Assert.Null(item.Blocker);
+    }
+
+    // --- The machine-wide ANDROID_HOME, which needs admin ---
+
+    [Fact]
+    public void A_machine_wide_android_home_is_offered_as_its_own_action()
+    {
+        var rig = Build(machineAndroidHome: @"C:\machine\sdk");
+
+        var item = Item(rig.Service.Inspect(), TeardownAction.ClearMachineAndroidHome);
+
+        Assert.True(item.Available);
+        Assert.Contains(@"C:\machine\sdk", item.Detail);
+        Assert.Contains("administrator", item.Detail);
+    }
+
+    [Fact]
+    public void Clearing_the_machine_wide_value_elevates_and_verifies()
+    {
+        var rig = Build(machineAndroidHome: @"C:\machine\sdk");
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.ClearMachineAndroidHome], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.True(outcome.Succeeded);
+        Assert.Contains(@"C:\machine\sdk", outcome.Message);
+        Assert.Null(rig.Editor.GetMachineVariable(EnvironmentService.AndroidHomeVar));
+        Assert.Contains((EnvironmentService.AndroidHomeVar, (string?)null), rig.Editor.MachineWrites);
+    }
+
+    [Fact]
+    public void Declining_the_uac_prompt_is_reported_plainly_and_changes_nothing()
+    {
+        // Saying no at the prompt is a decision, not a fault.
+        var rig = Build(machineAndroidHome: @"C:\machine\sdk");
+        rig.Editor.MachineWriteOutcome = ElevationOutcome.Declined;
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.ClearMachineAndroidHome], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("dismissed the administrator prompt", outcome.Message);
+        Assert.Equal(@"C:\machine\sdk", rig.Editor.GetMachineVariable(EnvironmentService.AndroidHomeVar));
+    }
+
+    [Fact]
+    public void A_nonzero_exit_from_the_elevated_command_is_not_reported_as_success()
+    {
+        var rig = Build(machineAndroidHome: @"C:\machine\sdk");
+        rig.Editor.MachineWriteExitCode = 1;
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.ClearMachineAndroidHome], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("exited 1", outcome.Message);
+    }
+
+    [Fact]
+    public void No_machine_wide_value_means_no_prompt_is_raised_at_all()
+    {
+        var rig = Build();
+
+        var item = Item(rig.Service.Inspect(), TeardownAction.ClearMachineAndroidHome);
+        Assert.True(item.AlreadyDone);
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.ClearMachineAndroidHome], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.True(outcome.Succeeded);
+        Assert.Empty(rig.Editor.MachineWrites);
     }
 
     [Fact]
@@ -267,7 +382,9 @@ public class TeardownServiceTests : IDisposable
     [Fact]
     public void A_machine_wide_path_entry_is_reported_as_unremovable()
     {
-        var rig = Build(userPath: @"C:\a", machinePath: $@"C:\windows;{Sdk}\platform-tools");
+        // The expanded spelling of the entry, on the machine PATH — which Emuwren can't edit.
+        var rig = Build(userPath: @"C:\a",
+            machinePath: $@"C:\windows;{Path.Combine(SdkRoot, "platform-tools")}");
 
         var item = Item(rig.Service.Inspect(), TeardownAction.RemovePathEntry);
 
@@ -340,29 +457,128 @@ public class TeardownServiceTests : IDisposable
     // --- The CLI's data ---
 
     [Fact]
-    public void Deletes_the_cli_data_directory()
+    public void Deletes_the_cli_payload_directory()
     {
         var rig = Build();
-        Assert.True(Directory.Exists(_cliData));
+        Assert.True(Directory.Exists(CliBin));
 
         var outcome = rig.Service.Execute(
             [TeardownAction.DeleteCliData], TeardownService.ConfirmationPhrase).Single();
 
         Assert.True(outcome.Succeeded);
-        Assert.False(Directory.Exists(_cliData));
+        Assert.False(Directory.Exists(CliBin));
+    }
+
+    [Fact]
+    public void Both_the_current_and_the_legacy_cli_layouts_are_covered()
+    {
+        // The CLI moved its payload from .android\cli\bundles to .android\bin mid-development, and the
+        // hardcoded path silently stopped matching. Whichever layouts are present must both go.
+        var rig = Build(cliDataExists: true, legacyCliData: true);
+        Assert.True(Directory.Exists(CliBin));
+        Assert.True(Directory.Exists(CliLegacy));
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.DeleteCliData], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.True(outcome.Succeeded);
+        Assert.False(Directory.Exists(CliBin));
+        Assert.False(Directory.Exists(CliLegacy));
+    }
+
+    [Fact]
+    public void Deleting_the_cli_data_leaves_the_debug_keystore_and_adb_key_alone()
+    {
+        // Losing debug.keystore means installed debug apps can't be updated, only uninstalled; losing
+        // adbkey means re-authorising every physical device. Neither is ours to remove.
+        Directory.CreateDirectory(_paths.AndroidUserHome);
+        var keystore = Path.Combine(_paths.AndroidUserHome, "debug.keystore");
+        var adbKey = Path.Combine(_paths.AndroidUserHome, "adbkey");
+        File.WriteAllText(keystore, "key");
+        File.WriteAllText(adbKey, "key");
+
+        var rig = Build(legacyCliData: true);
+        rig.Service.Execute([TeardownAction.DeleteCliData], TeardownService.ConfirmationPhrase);
+
+        Assert.True(File.Exists(keystore));
+        Assert.True(File.Exists(adbKey));
     }
 
     [Fact]
     public void Deleting_absent_cli_data_is_a_success_not_an_error()
     {
         var rig = Build(cliDataExists: false);
-        if (Directory.Exists(_cliData)) Directory.Delete(_cliData, true);
 
         var outcome = rig.Service.Execute(
             [TeardownAction.DeleteCliData], TeardownService.ConfirmationPhrase).Single();
 
         Assert.True(outcome.Succeeded);
     }
+
+    // --- The SDK ---
+
+    [Fact]
+    public void Deletes_the_sdk_including_its_appdata_wrapper()
+    {
+        // Leaving an empty %LOCALAPPDATA%\Android behind isn't a teardown.
+        var rig = Build();
+        Assert.True(Directory.Exists(SdkRoot));
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.DeleteSdkDirectory], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.True(outcome.Succeeded);
+        Assert.False(Directory.Exists(SdkRoot));
+        Assert.False(Directory.Exists(_paths.LocalAppDataAndroid));
+    }
+
+    [Fact]
+    public void An_sdk_outside_appdata_is_named_and_deleted_too()
+    {
+        // A custom SDK location would otherwise survive a "delete the SDK" silently.
+        var elsewhere = Path.Combine(_sandbox, "custom-sdk");
+        Populate(Path.Combine(elsewhere, "platforms"));
+        var rig = Build(userAndroidHome: elsewhere);
+
+        Assert.Contains(elsewhere, Item(rig.Service.Inspect(), TeardownAction.DeleteSdkDirectory).Detail);
+
+        rig.Service.Execute([TeardownAction.DeleteSdkDirectory], TeardownService.ConfirmationPhrase);
+
+        Assert.False(Directory.Exists(elsewhere));
+    }
+
+    [Fact]
+    public void An_sdk_under_appdata_is_not_listed_twice()
+    {
+        var detail = Item(Build().Service.Inspect(), TeardownAction.DeleteSdkDirectory).Detail;
+
+        // The wrapper covers it; naming the nested path as well would double-count the size.
+        Assert.DoesNotContain(SdkRoot, detail);
+        Assert.Contains(_paths.LocalAppDataAndroid, detail);
+    }
+
+    [Fact]
+    public void Deleting_the_sdk_reports_how_much_it_freed()
+    {
+        var rig = Build();
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.DeleteSdkDirectory], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.Contains("freeing", outcome.Message);
+    }
+
+    [Fact]
+    public void No_sdk_on_disk_reads_as_nothing_to_do()
+    {
+        var rig = Build(sdkExists: false);
+
+        Assert.True(Item(rig.Service.Inspect(), TeardownAction.DeleteSdkDirectory).AlreadyDone);
+    }
+
+    [Fact]
+    public void Deleting_the_sdk_is_flagged_as_unrecoverable()
+        => Assert.True(Item(Build().Service.Inspect(), TeardownAction.DeleteSdkDirectory).Irreversible);
 
     // --- AVDs ---
 
@@ -389,7 +605,8 @@ public class TeardownServiceTests : IDisposable
         // writing to files that no longer exist.
         _avds.Add("medium_phone");
         var rig = Build();
-        var adb = Path.Combine(Sdk, "platform-tools", "adb.exe");
+        // adb lives under ANDROID_HOME, which Build points at the sandbox SDK.
+        var adb = Path.Combine(SdkRoot, "platform-tools", "adb.exe");
         rig.Probe.WithFile(adb);
         rig.Process.Responds((exe, args) => exe == adb && args.Contains("devices")
             ? new ProcessResult("", [], 0, "List of devices attached\nemulator-5554\tdevice\n", "")
@@ -432,6 +649,7 @@ public class TeardownServiceTests : IDisposable
             TeardownAction.DeleteCliData,
             TeardownAction.UninstallCli,
             TeardownAction.ClearAndroidHome,
+            TeardownAction.DeleteSdkDirectory,
             TeardownAction.DeleteAllAvds,
         ], TeardownService.ConfirmationPhrase);
 
@@ -439,6 +657,8 @@ public class TeardownServiceTests : IDisposable
         [
             TeardownAction.DeleteAllAvds,
             TeardownAction.ClearAndroidHome,
+            // The SDK before the CLI, so the CLI's own reported SDK path is still available as a cross-check.
+            TeardownAction.DeleteSdkDirectory,
             TeardownAction.UninstallCli,
             TeardownAction.DeleteCliData,
         ], outcomes.Select(o => o.Action).ToArray());
@@ -465,7 +685,8 @@ public class TeardownServiceTests : IDisposable
         Assert.Null(rig.Editor.GetUserVariable(EnvironmentService.AndroidHomeVar));
         // Untouched.
         Assert.Single(_avds.Store.List());
-        Assert.True(Directory.Exists(_cliData));
+        Assert.True(Directory.Exists(CliBin));
+        Assert.True(Directory.Exists(SdkRoot));
         Assert.Equal(0, rig.Editor.PathWrites);
     }
 
@@ -509,7 +730,7 @@ public class TeardownServiceTests : IDisposable
     {
         // The round trip that matters: tear everything down, then confirm inspection agrees it's clean.
         _avds.Add("medium_phone");
-        var rig = Build();
+        var rig = Build(machineAndroidHome: @"C:\machine\sdk", legacyCliData: true);
 
         var actions = Enum.GetValues<TeardownAction>()
             .Where(a => Item(rig.Service.Inspect(), a).Available)

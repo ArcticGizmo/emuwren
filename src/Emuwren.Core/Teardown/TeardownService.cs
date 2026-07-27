@@ -24,10 +24,10 @@ namespace Emuwren.Core.Teardown;
 /// than one that refuses, because the next setup test starts from a state you think you cleared.
 /// </para>
 /// </summary>
-/// <param name="cliDataDirectory">Where the CLI keeps its bundles. <b>Injected, not read from the
-/// environment</b>, so a test can never be pointed at the developer's real
-/// <c>%USERPROFILE%\.android\cli</c> — this service deletes it recursively, and a default that resolved to
-/// the real path would make one careless test destructive.</param>
+/// <param name="paths">The real directories teardown deletes. <b>Injected, not read from the
+/// environment</b>, so a test can never be pointed at the developer's actual <c>%USERPROFILE%\.android</c> or
+/// <c>%LOCALAPPDATA%\Android</c> — this service deletes them recursively, and a default that resolved to a
+/// real path would make one careless test destructive.</param>
 public sealed class TeardownService(
     IEnvironmentEditor editor,
     EnvironmentService environment,
@@ -38,7 +38,7 @@ public sealed class TeardownService(
     IProcessRunner runner,
     IFileProbe probe,
     Func<CliSearchContext> searchContext,
-    Func<string> cliDataDirectory)
+    TeardownPaths paths)
 {
     /// <summary>The phrase the user types to confirm. Deliberately not a yes/no.</summary>
     public const string ConfirmationPhrase = "TEARDOWN";
@@ -53,18 +53,14 @@ public sealed class TeardownService(
         TeardownAction.DeleteAllAvds,
         TeardownAction.RemovePathEntry,
         TeardownAction.ClearAndroidHome,
+        TeardownAction.ClearMachineAndroidHome,
         TeardownAction.ClearLegacySdkRoot,
+        // The SDK goes before the CLI: while the CLI is still installed, its own reported SDK path is
+        // available as a cross-check on what's about to be deleted.
+        TeardownAction.DeleteSdkDirectory,
         TeardownAction.UninstallCli,
         TeardownAction.DeleteCliData,
     ];
-
-    /// <summary>
-    /// The real CLI data directory: its bundled JRE, its ~50 MB <c>main.jar</c>, and its first-run state.
-    /// Removing it is what makes a re-install a genuinely fresh one.
-    /// </summary>
-    /// <remarks>Only the composition root should pass this in. Tests must supply a temp directory.</remarks>
-    public static string DefaultCliDataDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android", "cli");
 
     /// <summary>
     /// Look at the machine and describe what each action would do. Read-only — this is the method the page
@@ -80,7 +76,9 @@ public sealed class TeardownService(
             InspectAvds(cancellationToken),
             InspectPathEntry(env),
             InspectAndroidHome(env),
+            InspectMachineAndroidHome(),
             InspectLegacyRoot(),
+            InspectSdkDirectory(env),
             InspectCli(location),
             InspectCliData(),
         ];
@@ -140,31 +138,77 @@ public sealed class TeardownService(
         TeardownAction.RemovePathEntry => RemovePathEntry(),
         TeardownAction.ClearAndroidHome => ClearVariable(
             EnvironmentService.AndroidHomeVar, TeardownAction.ClearAndroidHome),
+        TeardownAction.ClearMachineAndroidHome => ClearMachineAndroidHome(),
         TeardownAction.ClearLegacySdkRoot => ClearVariable(
             EnvironmentService.LegacySdkRootVar, TeardownAction.ClearLegacySdkRoot),
+        TeardownAction.DeleteSdkDirectory => DeleteSdkDirectory(environment.Read()),
         TeardownAction.UninstallCli => UninstallCli(onOutput, token),
         TeardownAction.DeleteCliData => DeleteCliData(),
         _ => new TeardownOutcome(action, false, "Not implemented."),
     };
 
+    // --- The machine-wide ANDROID_HOME (needs admin) ---
+
+    TeardownItem InspectMachineAndroidHome()
+    {
+        const string title = "Clear ANDROID_HOME for everyone";
+
+        if (editor.GetMachineVariable(EnvironmentService.AndroidHomeVar) is not { Length: > 0 } machine)
+            return new TeardownItem(TeardownAction.ClearMachineAndroidHome, title,
+                "Not set machine-wide.", false);
+
+        return new TeardownItem(TeardownAction.ClearMachineAndroidHome, title,
+            $"Currently “{machine}”, set for every user on this machine — typically by an Android Studio " +
+            "install. Clearing it needs administrator rights, so Windows will ask.", true);
+    }
+
+    TeardownOutcome ClearMachineAndroidHome()
+    {
+        var previous = editor.GetMachineVariable(EnvironmentService.AndroidHomeVar);
+        if (previous is not { Length: > 0 })
+            return new TeardownOutcome(TeardownAction.ClearMachineAndroidHome, true,
+                "ANDROID_HOME wasn't set machine-wide.");
+
+        var result = environment.ClearMachineAndroidHome();
+
+        return result.Outcome switch
+        {
+            // Declining UAC is a decision, not a fault — report it plainly and don't dress it up as an error.
+            ElevationOutcome.Declined => new TeardownOutcome(TeardownAction.ClearMachineAndroidHome, false,
+                "You dismissed the administrator prompt, so the machine-wide ANDROID_HOME is unchanged."),
+
+            ElevationOutcome.Failed => new TeardownOutcome(TeardownAction.ClearMachineAndroidHome, false,
+                result.Error ?? "Couldn't clear the machine-wide ANDROID_HOME."),
+
+            _ when result.ExitCode != 0 => new TeardownOutcome(TeardownAction.ClearMachineAndroidHome, false,
+                $"The elevated command exited {result.ExitCode}; ANDROID_HOME may still be set machine-wide."),
+
+            _ => new TeardownOutcome(TeardownAction.ClearMachineAndroidHome, true,
+                $"Cleared the machine-wide ANDROID_HOME (was “{previous}”)."),
+        };
+    }
+
     // --- Environment ---
 
     TeardownItem InspectAndroidHome(EnvironmentReport env)
     {
+        const string title = "Clear ANDROID_HOME for you";
+
         var user = editor.GetUserVariable(EnvironmentService.AndroidHomeVar);
         if (user is { Length: > 0 })
-            return new TeardownItem(TeardownAction.ClearAndroidHome, "Clear ANDROID_HOME",
-                $"Currently “{user}”, set for your user. Every Android tool will stop finding the SDK.", true);
+            return new TeardownItem(TeardownAction.ClearAndroidHome, title,
+                $"Currently “{user}”, set for your user." +
+                (env.AndroidHomeIsMachineWide
+                    // Shadowing: clearing the user copy reveals the machine one rather than unsetting it.
+                    ? " Clearing it will fall back to the machine-wide value, not to nothing."
+                    : " Every Android tool will stop finding the SDK."),
+                true);
 
-        // Set machine-wide: clearing user scope achieves nothing, and Emuwren can't touch HKLM.
-        if (env.AndroidHomeIsMachineWide)
-            return new TeardownItem(TeardownAction.ClearAndroidHome, "Clear ANDROID_HOME",
-                $"Set to “{env.AndroidHome}” for the whole machine, which needs admin rights to change. " +
-                "Emuwren can't clear it, and clearing your user copy would do nothing.", false,
-                Blocker: "machine-wide — needs admin");
-
-        return new TeardownItem(TeardownAction.ClearAndroidHome, "Clear ANDROID_HOME",
-            "Already unset.", false);
+        return new TeardownItem(TeardownAction.ClearAndroidHome, title,
+            env.AndroidHomeIsMachineWide
+                ? "Not set for your user — it comes from the machine-wide value. Use the row below."
+                : "Already unset.",
+            false);
     }
 
     TeardownItem InspectLegacyRoot()
@@ -275,27 +319,114 @@ public sealed class TeardownService(
 
     TeardownItem InspectCliData()
     {
-        var directory = cliDataDirectory();
-        // Real Directory.Exists, deliberately — the same source DeleteCliData deletes through. Probing this
-        // one through IFileProbe let the two disagree, so inspection could offer to delete a directory that
-        // was already gone (or, worse, report one as gone when it wasn't).
-        if (!Directory.Exists(directory))
+        // Real Directory.Exists throughout, deliberately — the same source the delete goes through. Probing
+        // these via IFileProbe let inspection and deletion disagree about what was on disk.
+        var found = DiskFootprint.MeasureAll(paths.CliDataCandidates);
+        if (found.Count == 0)
             return new TeardownItem(TeardownAction.DeleteCliData, "Delete the CLI's data",
                 "Nothing there.", false);
 
+        var preserved = string.Join(" and ", TeardownPaths.Preserved.Select(p => p.Name));
         return new TeardownItem(TeardownAction.DeleteCliData, "Delete the CLI's data",
-            $"Deletes {directory} — the CLI's bundled Java runtime, its main.jar, and its first-run state. " +
-            "Removing it makes a reinstall a genuinely fresh one.", true);
+            $"Deletes {string.Join(", ", found.Select(f => f.Describe))} — the CLI's payload and its cached " +
+            $"repository index. Leaves {preserved} alone. Removing this makes a reinstall a genuinely fresh one.",
+            true);
     }
 
     TeardownOutcome DeleteCliData()
     {
-        var directory = cliDataDirectory();
-        if (!Directory.Exists(directory))
-            return new TeardownOutcome(TeardownAction.DeleteCliData, true, "The CLI had no data directory.");
+        var found = DiskFootprint.MeasureAll(paths.CliDataCandidates);
+        if (found.Count == 0)
+            return new TeardownOutcome(TeardownAction.DeleteCliData, true, "The CLI had no data directories.");
 
-        DeleteDirectory(directory);
-        return new TeardownOutcome(TeardownAction.DeleteCliData, true, $"Deleted {directory}.");
+        var (deleted, failed) = DeleteAll(found.Select(f => f.Path));
+
+        return failed.Count == 0
+            ? new TeardownOutcome(TeardownAction.DeleteCliData, true,
+                $"Deleted {string.Join(", ", deleted)}.")
+            : new TeardownOutcome(TeardownAction.DeleteCliData, false,
+                $"Deleted {deleted.Count} of {found.Count}; {failed.First().Key} failed: {failed.First().Value}");
+    }
+
+    // --- The SDK itself ---
+
+    /// <summary>
+    /// The directories that make up the SDK: <c>%LOCALAPPDATA%\Android</c>, plus the resolved SDK root when
+    /// that lives somewhere else. The wrapper directory is included rather than just <c>…\Android\Sdk</c>,
+    /// because leaving an empty <c>Android</c> folder behind isn't a teardown.
+    /// </summary>
+    IReadOnlyList<string> SdkTargets(EnvironmentReport env)
+    {
+        var targets = new List<string> { paths.LocalAppDataAndroid };
+
+        // A custom SDK location outside AppData has to be named explicitly or it would silently survive.
+        if (env.AndroidHome is { Length: > 0 } home && !IsUnder(home, paths.LocalAppDataAndroid))
+            targets.Add(home.TrimEnd('\\', '/'));
+
+        return targets;
+    }
+
+    TeardownItem InspectSdkDirectory(EnvironmentReport env)
+    {
+        var found = DiskFootprint.MeasureAll(SdkTargets(env));
+        if (found.Count == 0)
+            return new TeardownItem(TeardownAction.DeleteSdkDirectory, "Delete the SDK",
+                "Nothing there.", false, Irreversible: true);
+
+        var total = new DiskFootprint("", found.Sum(f => f.Bytes));
+        return new TeardownItem(TeardownAction.DeleteSdkDirectory, "Delete the SDK",
+            $"Deletes {string.Join(", ", found.Select(f => f.Describe))} — {total.SizeText} in total, " +
+            "every platform, build-tool and system image you've downloaded. Getting it back means " +
+            "downloading it all again.",
+            true, Irreversible: true);
+    }
+
+    TeardownOutcome DeleteSdkDirectory(EnvironmentReport env)
+    {
+        var found = DiskFootprint.MeasureAll(SdkTargets(env));
+        if (found.Count == 0)
+            return new TeardownOutcome(TeardownAction.DeleteSdkDirectory, true, "There was no SDK directory.");
+
+        var (deleted, failed) = DeleteAll(found.Select(f => f.Path));
+        var freed = new DiskFootprint("", found.Where(f => deleted.Contains(f.Path)).Sum(f => f.Bytes));
+
+        return failed.Count == 0
+            ? new TeardownOutcome(TeardownAction.DeleteSdkDirectory, true,
+                $"Deleted the SDK, freeing {freed.SizeText}.")
+            : new TeardownOutcome(TeardownAction.DeleteSdkDirectory, false,
+                $"Deleted {deleted.Count} of {found.Count}; {failed.First().Key} failed: {failed.First().Value}. " +
+                "A running emulator or an open shell can hold these files.");
+    }
+
+    /// <summary>Is <paramref name="path"/> inside <paramref name="parent"/> (or the same directory)?</summary>
+    static bool IsUnder(string path, string parent)
+    {
+        var a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
+        return a.Equals(b, StringComparison.OrdinalIgnoreCase)
+            || a.StartsWith(b + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Delete each path, collecting what worked and what didn't rather than stopping at the first failure.</summary>
+    static (List<string> Deleted, Dictionary<string, string> Failed) DeleteAll(IEnumerable<string> targets)
+    {
+        var deleted = new List<string>();
+        var failed = new Dictionary<string, string>();
+
+        foreach (var target in targets)
+        {
+            try
+            {
+                if (Directory.Exists(target)) DeleteDirectory(target);
+                deleted.Add(target);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed[target] = ex.Message;
+            }
+        }
+
+        return (deleted, failed);
     }
 
     /// <summary>winget's executable, or null. Searched rather than shelled out to, so absence is clean.</summary>
@@ -418,8 +549,10 @@ public sealed class TeardownService(
     {
         TeardownAction.DeleteAllAvds => "Delete every virtual device",
         TeardownAction.RemovePathEntry => "Remove platform-tools from PATH",
-        TeardownAction.ClearAndroidHome => "Clear ANDROID_HOME",
+        TeardownAction.ClearAndroidHome => "Clear ANDROID_HOME for you",
+        TeardownAction.ClearMachineAndroidHome => "Clear ANDROID_HOME for everyone (needs admin)",
         TeardownAction.ClearLegacySdkRoot => "Clear ANDROID_SDK_ROOT",
+        TeardownAction.DeleteSdkDirectory => "Delete the SDK",
         TeardownAction.UninstallCli => "Uninstall the Android CLI",
         TeardownAction.DeleteCliData => "Delete the CLI's data",
         _ => action.ToString(),

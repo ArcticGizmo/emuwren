@@ -44,12 +44,15 @@ public sealed class AppServices
     /// never touch the real <c>HKCU\Environment</c>.</param>
     /// <param name="files">Overrides filesystem probing.</param>
     /// <param name="avdRoot">Overrides the AVD directory; null means the real one for this user.</param>
+    /// <param name="teardownPaths">Overrides the directories teardown deletes. <b>Tests must supply temp
+    /// paths</b> — the default resolves the developer's real home directory.</param>
     public AppServices(
         string? root = null,
         IProcessRunner? runner = null,
         IEnvironmentEditor? environmentEditor = null,
         IFileProbe? files = null,
-        string? avdRoot = null)
+        string? avdRoot = null,
+        TeardownPaths? teardownPaths = null)
     {
         Paths = new EmuwrenPaths(root);
         Settings = new FileSettingsStore(Paths);
@@ -70,9 +73,11 @@ public sealed class AppServices
         Adb = new AdbService(Runner, Tools);
         var avdStore = new AvdStore(avdRoot);
         Emulators = new EmulatorService(cliRunner, Runner, avdStore, Adb, Tools);
+        // The one place the real deletion targets are resolved. Everywhere else takes them as data, so no
+        // test can be pointed at a real home directory.
         Teardown = new TeardownService(
             EnvironmentEditor, Environment, Cli, locator, avdStore, Adb, Runner, Files, SearchContext,
-            () => TeardownService.DefaultCliDataDirectory);
+            teardownPaths ?? TeardownPaths.ForThisMachine());
     }
 
     /// <summary>
@@ -113,7 +118,9 @@ public sealed class AppServices
     /// stays OS-agnostic and the tests run wherever, so this must not throw off-Windows.
     /// </summary>
     static IEnvironmentEditor DefaultEnvironmentEditor()
-        => OperatingSystem.IsWindows() ? new WindowsEnvironmentEditor() : new UnsupportedEnvironmentEditor();
+        => OperatingSystem.IsWindows()
+            ? new WindowsEnvironmentEditor(new WindowsElevationRunner())
+            : new UnsupportedEnvironmentEditor();
 }
 
 /// <summary>
@@ -130,6 +137,9 @@ sealed class UnsupportedEnvironmentEditor : IEnvironmentEditor
 
     public void SetUserVariable(string name, string? value) => throw Unsupported();
     public void WriteRawUserPath(string value) => throw Unsupported();
+
+    public ElevationResult SetMachineVariable(string name, string? value)
+        => new(ElevationOutcome.Failed, -1, Unsupported().Message);
 
     static PlatformNotSupportedException Unsupported()
         => new("Emuwren can only change environment variables on Windows.");
