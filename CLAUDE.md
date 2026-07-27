@@ -17,6 +17,7 @@ this repo can roll back:
 
 | Action | What it actually destroys |
 | --- | --- |
+| Stop the adb server | Nothing permanent — but it kills a real process, and force-terminates it if `kill-server` won't. |
 | Clear `ANDROID_HOME` / `ANDROID_SDK_ROOT` (user) | Real `HKCU\Environment` values. Every Android tool on the machine loses the SDK. |
 | Clear `ANDROID_HOME` (everyone) | Real `HKLM` value, **via a UAC prompt**. Affects every account on the PC. |
 | Remove the `PATH` entry | A real user `PATH` write. |
@@ -73,6 +74,26 @@ dotnet run --project src/Emuwren.App -- render ./captures/render
 The renderer builds real services and reads real machine state, but performs **no** mutating action. Keep
 it that way: if a page ever needs a mutation to render interestingly, pose the view-model's state directly
 rather than executing the operation.
+
+## ⚠️ `adb devices` starts the adb server
+
+Nearly every adb command starts the background server implicitly, `adb devices` included. So an innocent
+"what's connected?" check leaves an `adb.exe` running **out of `platform-tools` inside the SDK** — which then
+locks the SDK against updating or deleting. This is not hypothetical: `emuwren doctor` did it, and a later
+`Delete the SDK` removed 7.75 GB but left exactly `adb.exe`, `AdbWinApi.dll` and `AdbWinUsbApi.dll` behind,
+because Windows won't delete a running image or its loaded DLLs.
+
+Consequences to preserve:
+
+- **Server status is read from the process list, never by running adb** (`AdbServerGuard.Status`). Asking adb
+  would start it.
+- **`AdbService.Devices` takes `startServerIfStopped`.** Any inspection path — anything that must not have
+  side effects — passes `false`. Teardown does.
+- **Destructive deletes pre-flight for holders** (`AdbServerGuard.HoldersOf`) and re-check at run time, not
+  just at inspection: minutes can pass, and opening Android Studio puts the lock back.
+- `StopAdbServer` is ordered **first** in teardown, before any delete.
+
+If you add a new adb call, ask whether it can run during inspection. If it can, it needs the no-start path.
 
 ## Conventions
 

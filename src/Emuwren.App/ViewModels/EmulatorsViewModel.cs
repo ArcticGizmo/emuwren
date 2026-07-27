@@ -72,6 +72,24 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     /// <summary>What's missing, when <see cref="ToolsReady"/> is false.</summary>
     [ObservableProperty] private string _toolsProblem = "";
 
+    // --- The adb server ---
+    //
+    // Shown here because this is where it matters day to day, and because it gives somewhere to stop it that
+    // isn't the Teardown page. adb holds platform-tools open, so a stray server blocks an SDK update or
+    // delete — and nearly every adb command starts one implicitly.
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AdbServerText))]
+    private bool _adbServerRunning;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AdbServerText))]
+    private string _adbServerDetail = "";
+
+    public string AdbServerText => AdbServerRunning
+        ? $"adb server: running — {AdbServerDetail}"
+        : "adb server: stopped";
+
     // --- Create ---
 
     [ObservableProperty] private bool _isCreating;
@@ -137,6 +155,11 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
                     : !tools.HasAdb
                         ? "The platform-tools package isn't installed, so device state, logs and screenshots are unavailable. Install it from the SDK page."
                         : "The emulator package isn't installed. Install it from the SDK page.";
+
+            // Read from the process list, so refreshing this page never starts a server that wasn't there.
+            var adbStatus = await AppServices.RunAsync(() => _services.AdbServer.Status());
+            AdbServerRunning = adbStatus.Running;
+            AdbServerDetail = adbStatus.Describe;
 
             var previous = Selected?.Name;
             var statuses = await AppServices.RunAsync(() => _services.Emulators.List());
@@ -517,6 +540,32 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         finally
         {
             IsBusy = false;
+            await RefreshAsync();
+        }
+    }
+
+    /// <summary>
+    /// Stop the adb server. Harmless — the next adb command starts it again — but it releases the lock it
+    /// holds on <c>platform-tools</c>, which is what blocks updating or deleting the SDK.
+    /// </summary>
+    [RelayCommand]
+    private async Task StopAdbServerAsync()
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            var result = await AppServices.RunAsync(() => _services.AdbServer.Stop());
+            if (result.Stopped) Note(result.Message); else Fail(result.Message);
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't stop the adb server: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+            // Stopping adb loses the device list, so this has to re-read.
             await RefreshAsync();
         }
     }

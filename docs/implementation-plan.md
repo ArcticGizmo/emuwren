@@ -431,6 +431,29 @@ prompt, nothing changed" — not as an error.
 rather than reporting a bare success: a teardown that silently leaves something behind is worse than one that
 refuses, because the next setup test starts from a state you believe you cleared.
 
+**Defending the deletes against locked files.** adb runs a background server, and *almost every adb command
+starts it implicitly* — `adb devices` included. So inspecting the machine left an `adb.exe` running out of
+`platform-tools`, inside the SDK teardown was about to delete. Observed for real: a `Delete the SDK` run
+removed 7.75 GB and left exactly three files behind — `adb.exe` and the two `AdbWin*.dll`s it had loaded —
+because Windows won't delete a running image or its loaded DLLs.
+
+Four defences, all of which had to be true together:
+
+1. **`StopAdbServer` action, ordered first.** Polite `adb kill-server`, escalating to terminating the process
+   if that isn't enough — a tool that restarts adb (Android Studio, usually) can otherwise defeat it. The
+   result says which happened, and names Android Studio if adb survives both.
+2. **Server status is read from the process list, never by running adb.** Asking adb would start it, which
+   is the bug.
+3. **`AdbService.Devices(startServerIfStopped: false)`** for every inspection path, so checking what's
+   running cannot create the problem it's checking for.
+4. **Holder pre-flight on each destructive delete**, at inspection *and* again at run time — the two can be
+   minutes apart. A blocked row names the process and PID and says to tick "Stop the adb server" too, rather
+   than letting the delete fail half-way with a locked-file message about a path the user didn't choose.
+
+Holder detection finds processes by where their *image* lives, which catches adb and the emulator. It can't
+see a process holding SDK files from elsewhere (Android Studio); that would need the Restart Manager API. The
+failure mode is a delete that reports which files were locked, not a silent one.
+
 **A bug this found.** The CLI relocated its own payload mid-development, from
 `.android\cli\bundles\<hash>\{jre,main.jar}` to `.android\bin\android-cli.exe` with a separate
 `.android\cache`. The original single hardcoded path silently stopped matching, so a real teardown run left

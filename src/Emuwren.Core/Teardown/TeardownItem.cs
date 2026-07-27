@@ -8,6 +8,12 @@ namespace Emuwren.Core.Teardown;
 /// </summary>
 public enum TeardownAction
 {
+    /// <summary>
+    /// Stop the adb server. Not destructive in itself, but a prerequisite for the deletes: adb runs out of
+    /// <c>platform-tools</c> and holds the SDK open.
+    /// </summary>
+    StopAdbServer,
+
     /// <summary>Delete the user-scope <c>ANDROID_HOME</c>.</summary>
     ClearAndroidHome,
 

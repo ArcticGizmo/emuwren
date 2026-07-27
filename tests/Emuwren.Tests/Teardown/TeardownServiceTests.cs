@@ -63,7 +63,8 @@ public class TeardownServiceTests : IDisposable
         TeardownService Service,
         FakeEnvironmentEditor Editor,
         RecordingProcessRunner Process,
-        FakeFileProbe Probe);
+        FakeFileProbe Probe,
+        FakeProcessInspector Processes);
 
     Rig Build(
         string? userAndroidHome = null,
@@ -75,7 +76,8 @@ public class TeardownServiceTests : IDisposable
         bool cliDataExists = true,
         bool legacyCliData = false,
         bool sdkExists = true,
-        bool uninstallWorks = true)
+        bool uninstallWorks = true,
+        FakeProcessInspector? processes = null)
     {
         // Default ANDROID_HOME to the sandbox SDK, so the SDK-deletion path is exercised against temp files.
         userAndroidHome ??= SdkRoot;
@@ -114,12 +116,14 @@ public class TeardownServiceTests : IDisposable
         var cliRunner = new AndroidCliRunner(process, locator, settings, Context);
         var cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(process, probe, locator, Context));
         var tools = new SdkTools(environment, probe);
-        var adb = new AdbService(process, tools);
+        var inspector = processes ?? new FakeProcessInspector();
+        var guard = new AdbServerGuard(process, tools, inspector);
+        var adb = new AdbService(process, tools, guard);
 
         var service = new TeardownService(editor, environment, cli, locator, _avds.Store, adb,
-            process, probe, Context, _paths);
+            process, probe, Context, _paths, guard);
 
-        return new Rig(service, editor, process, probe);
+        return new Rig(service, editor, process, probe, inspector);
     }
 
     static TeardownItem Item(IReadOnlyList<TeardownItem> items, TeardownAction action)
@@ -515,6 +519,133 @@ public class TeardownServiceTests : IDisposable
         Assert.True(outcome.Succeeded);
     }
 
+    // --- The adb server, and locked files ---
+
+    [Fact]
+    public void A_running_adb_server_is_offered_as_its_own_action()
+    {
+        var adbPath = Path.Combine(SdkRoot, "platform-tools", "adb.exe");
+        var rig = Build(processes: new FakeProcessInspector().With(48512, "adb", adbPath));
+
+        var item = Item(rig.Service.Inspect(), TeardownAction.StopAdbServer);
+
+        Assert.True(item.Available);
+        Assert.Contains("adb (48512)", item.Detail);
+        Assert.Contains(adbPath, item.Detail);
+        // Reassure: stopping adb costs nothing, unlike everything else on this page.
+        Assert.Contains("Nothing is lost", item.Detail);
+    }
+
+    [Fact]
+    public void A_stopped_adb_server_reads_as_done()
+        => Assert.True(Item(Build().Service.Inspect(), TeardownAction.StopAdbServer).AlreadyDone);
+
+    [Fact]
+    public void Inspecting_never_starts_the_adb_server()
+    {
+        // The trap this whole feature exists for: `adb devices` starts the server, so an innocent
+        // inspection would leave an adb.exe holding open the SDK it's about to offer to delete.
+        var rig = Build();
+
+        rig.Service.Inspect();
+
+        Assert.DoesNotContain(rig.Process.Calls, c => c.Arguments.Contains("devices"));
+        Assert.DoesNotContain(rig.Process.Calls, c => c.Arguments.Contains("start-server"));
+    }
+
+    [Fact]
+    public void Stopping_the_adb_server_runs_before_any_delete()
+    {
+        // Ordering is the defence: every delete fails on locked files while the server is up.
+        var plan = Build().Service.Plan(
+        [
+            TeardownAction.DeleteSdkDirectory,
+            TeardownAction.StopAdbServer,
+            TeardownAction.DeleteAllAvds,
+        ]);
+
+        Assert.Equal(TeardownAction.StopAdbServer.ToString(), plan[0].Id);
+    }
+
+    [Fact]
+    public void Deleting_the_sdk_is_blocked_while_something_runs_from_inside_it()
+    {
+        // Exactly the live situation on the development machine: adb running out of platform-tools inside
+        // the SDK that "Delete the SDK" would remove.
+        var adbPath = Path.Combine(SdkRoot, "platform-tools", "adb.exe");
+        var rig = Build(processes: new FakeProcessInspector().With(48512, "adb", adbPath));
+
+        var item = Item(rig.Service.Inspect(), TeardownAction.DeleteSdkDirectory);
+
+        Assert.False(item.Available);
+        Assert.Contains("adb (48512)", item.Blocker!);
+        // And it says how to clear it, rather than just refusing.
+        Assert.Contains("Stop the adb server", item.Detail);
+    }
+
+    [Fact]
+    public void The_block_is_rechecked_at_run_time_not_just_at_inspection()
+    {
+        // Inspection and the run can be minutes apart. Opening Android Studio in between would put a lock
+        // back, and a stale "it was fine when I looked" would delete into a locked tree.
+        var rig = Build();
+        Assert.True(Item(rig.Service.Inspect(), TeardownAction.DeleteSdkDirectory).Available);
+
+        rig.Processes.With(48512, "adb", Path.Combine(SdkRoot, "platform-tools", "adb.exe"));
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.DeleteSdkDirectory], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("adb (48512)", outcome.Message);
+        Assert.True(Directory.Exists(SdkRoot));
+    }
+
+    [Fact]
+    public void Stopping_the_server_first_clears_the_way_for_the_delete()
+    {
+        // The end-to-end defence: both ticked, and the ordering makes the second one possible.
+        var adbPath = Path.Combine(SdkRoot, "platform-tools", "adb.exe");
+        var rig = Build(processes: new FakeProcessInspector().With(48512, "adb", adbPath));
+
+        var outcomes = rig.Service.Execute(
+            [TeardownAction.DeleteSdkDirectory, TeardownAction.StopAdbServer],
+            TeardownService.ConfirmationPhrase);
+
+        Assert.All(outcomes, o => Assert.True(o.Succeeded, o.Message));
+        Assert.False(Directory.Exists(SdkRoot));
+    }
+
+    [Fact]
+    public void Deleting_the_cli_data_is_blocked_by_a_running_android_command()
+    {
+        var rig = Build(processes: new FakeProcessInspector()
+            .With(99, "android-cli", Path.Combine(CliBin, "android-cli.exe")));
+
+        var outcome = rig.Service.Execute(
+            [TeardownAction.DeleteCliData], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("android-cli (99)", outcome.Message);
+        Assert.True(Directory.Exists(CliBin));
+    }
+
+    [Fact]
+    public void Deleting_avds_is_blocked_by_an_emulator_adb_cant_see()
+    {
+        // An emulator running with the adb server down, or from another SDK: adb reports nothing, but the
+        // disk images are still open.
+        _avds.Add("medium_phone");
+        var avdDir = Path.Combine(_avds.Root, "medium_phone.avd");
+        var rig = Build(processes: new FakeProcessInspector()
+            .With(31337, "qemu-system-x86_64", Path.Combine(avdDir, "qemu-system-x86_64.exe")));
+
+        var item = Item(rig.Service.Inspect(), TeardownAction.DeleteAllAvds);
+
+        Assert.False(item.Available);
+        Assert.Contains("qemu-system-x86_64 (31337)", item.Blocker!);
+    }
+
     // --- The SDK ---
 
     [Fact]
@@ -604,7 +735,10 @@ public class TeardownServiceTests : IDisposable
         // Deleting the files underneath a live emulator leaves a half-deleted device and a process
         // writing to files that no longer exist.
         _avds.Add("medium_phone");
-        var rig = Build();
+        // The adb server has to actually be up for adb-based device detection to run at all — teardown
+        // asks with startServerIfStopped: false so that checking can't start it.
+        var rig = Build(processes: new FakeProcessInspector()
+            .With(4242, "adb", Path.Combine(SdkRoot, "platform-tools", "adb.exe")));
         // adb lives under ANDROID_HOME, which Build points at the sandbox SDK.
         var adb = Path.Combine(SdkRoot, "platform-tools", "adb.exe");
         rig.Probe.WithFile(adb);

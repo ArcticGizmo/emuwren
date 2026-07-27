@@ -38,7 +38,8 @@ public sealed class TeardownService(
     IProcessRunner runner,
     IFileProbe probe,
     Func<CliSearchContext> searchContext,
-    TeardownPaths paths)
+    TeardownPaths paths,
+    AdbServerGuard adbServer)
 {
     /// <summary>The phrase the user types to confirm. Deliberately not a yes/no.</summary>
     public const string ConfirmationPhrase = "TEARDOWN";
@@ -50,6 +51,9 @@ public sealed class TeardownService(
     /// </summary>
     static readonly TeardownAction[] Order =
     [
+        // First, always. adb runs out of platform-tools and an emulator holds its own disk images, so
+        // every delete below this line fails on locked files while the server is up.
+        TeardownAction.StopAdbServer,
         TeardownAction.DeleteAllAvds,
         TeardownAction.RemovePathEntry,
         TeardownAction.ClearAndroidHome,
@@ -73,6 +77,7 @@ public sealed class TeardownService(
 
         return
         [
+            InspectAdbServer(),
             InspectAvds(cancellationToken),
             InspectPathEntry(env),
             InspectAndroidHome(env),
@@ -134,6 +139,7 @@ public sealed class TeardownService(
 
     TeardownOutcome Run(TeardownAction action, Action<string> onOutput, CancellationToken token) => action switch
     {
+        TeardownAction.StopAdbServer => StopAdbServer(onOutput, token),
         TeardownAction.DeleteAllAvds => DeleteAllAvds(token),
         TeardownAction.RemovePathEntry => RemovePathEntry(),
         TeardownAction.ClearAndroidHome => ClearVariable(
@@ -186,6 +192,46 @@ public sealed class TeardownService(
             _ => new TeardownOutcome(TeardownAction.ClearMachineAndroidHome, true,
                 $"Cleared the machine-wide ANDROID_HOME (was “{previous}”)."),
         };
+    }
+
+    // --- The adb server ---
+
+    TeardownItem InspectAdbServer()
+    {
+        const string title = "Stop the adb server";
+
+        var status = adbServer.Status();
+        if (!status.Running)
+            return new TeardownItem(TeardownAction.StopAdbServer, title, "Not running.", false);
+
+        var from = status.Paths.Count > 0 ? $" running from {string.Join(", ", status.Paths)}" : "";
+        return new TeardownItem(TeardownAction.StopAdbServer, title,
+            $"{status.Describe}{from}. It holds platform-tools open, so the deletes below will fail on " +
+            "locked files until it's stopped. Nothing is lost by stopping it — the next adb command starts " +
+            "it again.", true);
+    }
+
+    TeardownOutcome StopAdbServer(Action<string> onOutput, CancellationToken token)
+    {
+        var result = adbServer.Stop(onOutput, token);
+        return new TeardownOutcome(TeardownAction.StopAdbServer, result.Stopped, result.Message);
+    }
+
+    /// <summary>
+    /// Processes that would make deleting <paramref name="targets"/> fail, as a sentence — or null when
+    /// there's nothing in the way.
+    /// </summary>
+    /// <remarks>
+    /// Checked before each delete rather than relying on the delete's own error, so the user is told
+    /// <i>what</i> to close instead of being handed a locked-file message about a path they didn't choose.
+    /// </remarks>
+    string? Blockers(IEnumerable<string> targets)
+    {
+        var holders = adbServer.HoldersOf(targets);
+        if (holders.Count == 0) return null;
+
+        return string.Join(", ", holders.Select(h => h.Describe)) +
+               (holders.Count == 1 ? " is running from there" : " are running from there");
     }
 
     // --- Environment ---
@@ -339,6 +385,11 @@ public sealed class TeardownService(
         if (found.Count == 0)
             return new TeardownOutcome(TeardownAction.DeleteCliData, true, "The CLI had no data directories.");
 
+        // The CLI's own launcher lives in .android\bin, so a running `android` command blocks this too.
+        if (Blockers(found.Select(f => f.Path)) is { } blocked)
+            return new TeardownOutcome(TeardownAction.DeleteCliData, false,
+                $"Didn't delete the CLI's data — {blocked}. Wait for it to finish and try again.");
+
         var (deleted, failed) = DeleteAll(found.Select(f => f.Path));
 
         return failed.Count == 0
@@ -374,10 +425,18 @@ public sealed class TeardownService(
                 "Nothing there.", false, Irreversible: true);
 
         var total = new DiskFootprint("", found.Sum(f => f.Bytes));
-        return new TeardownItem(TeardownAction.DeleteSdkDirectory, "Delete the SDK",
-            $"Deletes {string.Join(", ", found.Select(f => f.Describe))} — {total.SizeText} in total, " +
+        var detail = $"Deletes {string.Join(", ", found.Select(f => f.Describe))} — {total.SizeText} in total, " +
             "every platform, build-tool and system image you've downloaded. Getting it back means " +
-            "downloading it all again.",
+            "downloading it all again.";
+
+        // Something is running out of the SDK — almost always adb. Say so up front rather than letting the
+        // delete fail half-way through with a locked-file error.
+        if (Blockers(found.Select(f => f.Path)) is { } blocked)
+            return new TeardownItem(TeardownAction.DeleteSdkDirectory, "Delete the SDK",
+                $"{detail} Blocked: {blocked}. Tick “Stop the adb server” as well and it'll be cleared first.",
+                false, Blocker: blocked, Irreversible: true);
+
+        return new TeardownItem(TeardownAction.DeleteSdkDirectory, "Delete the SDK", detail,
             true, Irreversible: true);
     }
 
@@ -386,6 +445,12 @@ public sealed class TeardownService(
         var found = DiskFootprint.MeasureAll(SdkTargets(env));
         if (found.Count == 0)
             return new TeardownOutcome(TeardownAction.DeleteSdkDirectory, true, "There was no SDK directory.");
+
+        // Re-checked at run time, not just at inspection: the two can be minutes apart, and anything the
+        // user did in between (opening Android Studio, starting an emulator) would put a lock back.
+        if (Blockers(found.Select(f => f.Path)) is { } blocked)
+            return new TeardownOutcome(TeardownAction.DeleteSdkDirectory, false,
+                $"Didn't delete the SDK — {blocked}. Stop it and try again.");
 
         var (deleted, failed) = DeleteAll(found.Select(f => f.Path));
         var freed = new DiskFootprint("", found.Where(f => deleted.Contains(f.Path)).Sum(f => f.Bytes));
@@ -458,6 +523,13 @@ public sealed class TeardownService(
                 $"{(running.Count == 1 ? "it" : "them")} on the Emulators page first.",
                 false, Blocker: "a device is running", Irreversible: true);
 
+        // A running emulator process that adb can't see — because the adb server is down, or it's a device
+        // from another SDK. It still has the disk images open.
+        if (Blockers(all.Select(a => a.Directory)) is { } blocked)
+            return new TeardownItem(TeardownAction.DeleteAllAvds, "Delete every virtual device",
+                $"Can't delete them — {blocked}. Stop the emulator first.",
+                false, Blocker: blocked, Irreversible: true);
+
         return new TeardownItem(TeardownAction.DeleteAllAvds, "Delete every virtual device",
             $"Deletes {all.Count} device{(all.Count == 1 ? "" : "s")} ({string.Join(", ", all.Select(a => a.Name))}) " +
             "from " + avds.Root + ", including their disk images and everything installed on them. " +
@@ -507,11 +579,21 @@ public sealed class TeardownService(
             $"Deleted {deleted.Count} of {all.Count}; {first.Key} failed: {first.Value}");
     }
 
+    /// <summary>
+    /// AVD names with a live emulator, according to adb.
+    /// </summary>
+    /// <remarks>
+    /// Passes <c>startServerIfStopped: false</c>, which is the whole point: <c>adb devices</c> starts the adb
+    /// server, so asking this question the obvious way would leave an <c>adb.exe</c> running out of
+    /// <c>platform-tools</c> and lock the SDK teardown is about to delete. If the server is down, nothing can
+    /// be attached anyway — and a live emulator is caught separately by <see cref="Blockers"/>, which looks at
+    /// processes rather than at adb.
+    /// </remarks>
     IReadOnlyList<string> SafeRunningNames(CancellationToken token)
     {
         try
         {
-            return adb.Devices(token)
+            return adb.Devices(token, startServerIfStopped: false)
                 .Where(d => d is { IsEmulator: true, AvdName: { Length: > 0 } })
                 .Select(d => d.AvdName!)
                 .ToArray();
@@ -547,6 +629,7 @@ public sealed class TeardownService(
 
     static string Label(TeardownAction action) => action switch
     {
+        TeardownAction.StopAdbServer => "Stop the adb server",
         TeardownAction.DeleteAllAvds => "Delete every virtual device",
         TeardownAction.RemovePathEntry => "Remove platform-tools from PATH",
         TeardownAction.ClearAndroidHome => "Clear ANDROID_HOME for you",

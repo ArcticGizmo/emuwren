@@ -7,7 +7,9 @@ namespace Emuwren.Core.Emulator;
 /// Talks to devices through <c>adb</c>: what's attached, which AVD each emulator is, screenshots, and
 /// properties. adb's exit codes <i>are</i> meaningful (unlike the Android CLI's), so they're used here.
 /// </summary>
-public sealed class AdbService(IProcessRunner runner, SdkTools tools)
+/// <param name="serverGuard">Used only to answer "is the adb server already up?" without starting it. Null
+/// means "don't care", which is right for the interactive paths that want a server anyway.</param>
+public sealed class AdbService(IProcessRunner runner, SdkTools tools, AdbServerGuard? serverGuard = null)
 {
     /// <summary>Splits a <c>devices -l</c> row: serial, state, then <c>key:value</c> pairs.</summary>
     static readonly Regex DeviceRow = new(@"^(?<serial>\S+)\s+(?<state>\S+)(?<rest>.*)$", RegexOptions.Compiled);
@@ -16,10 +18,22 @@ public sealed class AdbService(IProcessRunner runner, SdkTools tools)
     /// Everything adb can see, emulators and handsets alike. Each emulator's AVD name is resolved with a
     /// follow-up <c>emu avd name</c>, because <c>devices -l</c> doesn't carry it.
     /// </summary>
-    public IReadOnlyList<RunningAvd> Devices(CancellationToken cancellationToken = default)
+    /// <param name="startServerIfStopped">
+    /// When false, returns nothing rather than running adb at all if the server isn't already up.
+    ///
+    /// This matters more than it looks. <c>adb devices</c> <b>starts the adb server</b> as a side effect, so
+    /// an innocent "what's connected?" check leaves an <c>adb.exe</c> running out of <c>platform-tools</c> —
+    /// which then locks the SDK against deletion. Teardown passes false so that inspecting the machine can't
+    /// create the very problem it's checking for.
+    /// </param>
+    public IReadOnlyList<RunningAvd> Devices(
+        CancellationToken cancellationToken = default, bool startServerIfStopped = true)
     {
         var adb = tools.AdbPath;
         if (adb is null) return [];
+
+        if (!startServerIfStopped && serverGuard is { } guard && !guard.Status().Running)
+            return [];
 
         var result = runner.Run(adb, ["devices", "-l"], cancellationToken: cancellationToken);
         if (!result.Success) return [];

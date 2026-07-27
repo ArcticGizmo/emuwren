@@ -30,6 +30,13 @@ public sealed class AppServices
     public EmulatorService Emulators { get; }
     public AdbService Adb { get; }
     public SdkTools Tools { get; }
+    public IProcessInspector Processes { get; }
+
+    /// <summary>
+    /// Checks and stops the adb server. Its status comes from the process list, never from running adb —
+    /// asking adb would start the server, which is the failure this exists to prevent.
+    /// </summary>
+    public AdbServerGuard AdbServer { get; }
 
     /// <summary>
     /// Reverses setup. <b>Only ever driven by a deliberate user click on the Teardown page</b> — never from
@@ -52,7 +59,8 @@ public sealed class AppServices
         IEnvironmentEditor? environmentEditor = null,
         IFileProbe? files = null,
         string? avdRoot = null,
-        TeardownPaths? teardownPaths = null)
+        TeardownPaths? teardownPaths = null,
+        IProcessInspector? processes = null)
     {
         Paths = new EmuwrenPaths(root);
         Settings = new FileSettingsStore(Paths);
@@ -70,14 +78,18 @@ public sealed class AppServices
         // The SDK's own binaries, found under the user's SDK root — the emulator half of the app needs
         // adb and emulator.exe for everything the Android CLI doesn't expose.
         Tools = new SdkTools(Environment, Files, () => Settings.Get().SdkPathOverride);
-        Adb = new AdbService(Runner, Tools);
+        Processes = processes ?? new ProcessInspector();
+        // The guard reads the process list rather than asking adb, so checking whether the server is up can
+        // never be the thing that starts it.
+        AdbServer = new AdbServerGuard(Runner, Tools, Processes);
+        Adb = new AdbService(Runner, Tools, AdbServer);
         var avdStore = new AvdStore(avdRoot);
         Emulators = new EmulatorService(cliRunner, Runner, avdStore, Adb, Tools);
         // The one place the real deletion targets are resolved. Everywhere else takes them as data, so no
         // test can be pointed at a real home directory.
         Teardown = new TeardownService(
             EnvironmentEditor, Environment, Cli, locator, avdStore, Adb, Runner, Files, SearchContext,
-            teardownPaths ?? TeardownPaths.ForThisMachine());
+            teardownPaths ?? TeardownPaths.ForThisMachine(), AdbServer);
     }
 
     /// <summary>

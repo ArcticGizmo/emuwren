@@ -28,6 +28,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it tells you what it can't undo rather than pretending.
 - **Sizes on the destructive actions**, because "delete the SDK" is a different decision at 200 MB and at
   8 GB. Your `debug.keystore` and `adbkey` are never touched.
+- **Teardown stops the adb server first, and refuses to delete anything a running process is holding open** —
+  naming the process and its PID. adb runs out of `platform-tools`, so without this a "delete the SDK" removes
+  everything except the running `adb.exe`, which is a confusing way to find out.
+- **The Emulators page shows whether the adb server is running**, with a Stop button. Checking never starts
+  one, which is more than can be said for `adb devices`.
 - **`emuwren doctor`** prints the same setup checks headlessly and exits with the problem count.
 - **`emuwren teardown-status`** prints what teardown would find, and nothing else.
 - **A "what's new" window** after an update, and update notifications with in-app install.
