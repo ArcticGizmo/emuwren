@@ -45,7 +45,23 @@ internal static class HeadlessRenderer
                     if (page is HomeViewModel home)
                         PumpUntil(() => !home.IsRefreshing && home.Checks.Count > 0);
 
+                    // The SDK page loads lazily on activation, and reading the whole repository index takes
+                    // seconds. Give it longer than the others rather than capturing a half-loaded list.
+                    if (page is SdkViewModel sdk)
+                        PumpUntil(() => !sdk.IsLoading && sdk.Rows.Count > 0, timeoutMs: 60_000);
+
                     Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
+
+                    // A second SDK frame showing system images: the one category the per-API split exists
+                    // for, and the one a flat list can't cope with (311 of the ~600 packages).
+                    if (page is SdkViewModel images && images.Rows.Count > 0)
+                    {
+                        images.SelectedCategory = "system-images";
+                        images.Search = "x86_64";
+                        Dispatcher.UIThread.RunJobs();
+                        Capture(vm, Path.Combine(outDir, "main_sdk_system_images.png"));
+                        images.ClearFiltersCommand.Execute(null);
+                    }
                 }
 
                 RenderChangelog(outDir);

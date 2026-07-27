@@ -304,8 +304,29 @@ round-trip, and an explicit test that an unrelated `%VAR%` entry survives a writ
 *Exit:* 🔍 **Needs your verification** — this writes to your real `HKCU\Environment`. I'll add a dry-run
 that prints the before/after `PATH` so you can approve it before anything is written.
 
-### M3 — SDK manager
+### M3 — SDK manager ✅
 *Goal: searchable, API-level-grouped install/uninstall/update.*
+
+Delivered as planned, with three things the real 608-line fixture forced that the plan hadn't anticipated:
+
+- **A numeric sort key separate from the API level.** The catalogue contains `platforms/android-36.1`,
+  `37.0`, `37.1` and `37.2-beta1` alongside `android-CANARY`. Treating every non-integer label as
+  unsortable put `36.1` *above* `CANARY` and scattered the 37.x releases alphabetically. `ApiOrder`
+  (a `double?`) plus an `ApiIsPreRelease` flag fixes the ordering; `ApiLevel` stays an `int?` for the
+  cases that want a real number.
+- **API grouping only where it helps.** `platforms` and `sources` hold exactly one package per API level,
+  so splitting them produced 52 headers above 52 single rows — noise that pushed everything else off
+  screen. The split is now decided per category from whether it actually buys grouping, computed from the
+  whole catalogue so the list doesn't reorganise itself as the user types.
+- **Verification by re-listing.** Install and remove are confirmed by reading the catalogue back and
+  checking the installed state changed, because the exit code can't be trusted. A package the CLI claims
+  to have installed but which is still merely "available" is reported as failed.
+
+Also: a listing with no recognisable section header **throws** rather than returning an empty list. An
+empty list would render as "you have no packages installed", which a user might act on.
+
+*Exit:* 200 tests green, the page renders against the real 600-package catalogue. 🔍 **A real install
+still needs your verification** — I'd rather you chose what gets downloaded onto your machine.
 
 1. `SdkPackageParser` — the two-section, 2+-space-column parse (§1.3), plus path→facet extraction
    (§1.4): category, `ApiLabel`/`ApiLevel`, variant, ABI, `(+N)` marker.

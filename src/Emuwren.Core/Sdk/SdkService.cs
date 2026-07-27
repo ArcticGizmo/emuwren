@@ -1,0 +1,275 @@
+using Emuwren.Core.Cli;
+using Emuwren.Core.Operations;
+using Emuwren.Core.Settings;
+
+namespace Emuwren.Core.Sdk;
+
+/// <summary>What a package operation ended up doing.</summary>
+/// <param name="Succeeded">Every requested package was dealt with.</param>
+/// <param name="Message">A user-facing sentence.</param>
+/// <param name="Failed">The packages that didn't make it, with the reason.</param>
+public sealed record SdkOperationResult(
+    bool Succeeded,
+    string Message,
+    IReadOnlyDictionary<string, string> Failed);
+
+/// <summary>
+/// Lists and changes SDK packages through the Android CLI.
+/// </summary>
+/// <remarks>
+/// Two shapes of decision run through here, both forced by §1.2 of the implementation plan — the CLI's
+/// exit codes can't be trusted:
+///
+/// <list type="bullet">
+/// <item><b>Listing</b> succeeds if the output parses as a package listing. A missing section header
+/// throws rather than returning nothing, because an empty list would render as "you own no packages".</item>
+/// <item><b>Installing and removing</b> are verified by <b>re-listing</b> and checking the package's
+/// installed state actually changed. Nothing else is trustworthy: the tool has been observed exiting
+/// non-zero on complete success.</item>
+/// </list>
+/// </remarks>
+public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings)
+{
+    /// <summary>Step ids the progress checklist reports against.</summary>
+    public const string StepList = "sdk:list";
+    public const string StepApply = "sdk:apply";
+    public const string StepVerify = "sdk:verify";
+
+    /// <summary>
+    /// Read the catalogue. <paramref name="includeAvailable"/> adds <c>--all</c>, which fetches the whole
+    /// repository index (~600 packages) rather than just what's installed — slower, and the only way to
+    /// see what could be installed.
+    /// </summary>
+    public SdkCatalog List(
+        bool includeAvailable = true,
+        string? pattern = null,
+        CancellationToken cancellationToken = default)
+    {
+        List<string> args = ["sdk", "list"];
+        if (includeAvailable) args.Add("--all");
+        args.AddRange(ChannelFlags());
+        // The pattern is positional and must come last.
+        if (pattern is { Length: > 0 }) args.Add(pattern);
+
+        var output = cli.Run(args, cancellationToken);
+        return new SdkCatalog(SdkPackageParser.Parse(output.Lines));
+    }
+
+    /// <summary>The checklist for installing <paramref name="paths"/>, one sub-row per package.</summary>
+    public static IReadOnlyList<OperationStep> PlanInstall(IReadOnlyList<string> paths)
+    {
+        var steps = new List<OperationStep>
+        {
+            new(StepApply, paths.Count == 1 ? "Install 1 package" : $"Install {paths.Count} packages"),
+        };
+        for (var i = 0; i < paths.Count; i++)
+            steps.Add(new OperationStep(SubStepId(i), paths[i]) { SubStep = true });
+        steps.Add(new OperationStep(StepVerify, "Confirm what's installed"));
+        return steps;
+    }
+
+    /// <summary>The checklist for removing <paramref name="paths"/>.</summary>
+    public static IReadOnlyList<OperationStep> PlanRemove(IReadOnlyList<string> paths)
+    {
+        var steps = new List<OperationStep>
+        {
+            new(StepApply, paths.Count == 1 ? "Remove 1 package" : $"Remove {paths.Count} packages"),
+        };
+        for (var i = 0; i < paths.Count; i++)
+            steps.Add(new OperationStep(SubStepId(i), paths[i]) { SubStep = true });
+        steps.Add(new OperationStep(StepVerify, "Confirm what's installed"));
+        return steps;
+    }
+
+    /// <summary>
+    /// Install each of <paramref name="paths"/>, one package per invocation rather than one call for the
+    /// lot: a single bad package in a batch would otherwise take the whole batch down with it, and the
+    /// user would have no way to tell which one was at fault.
+    /// </summary>
+    public SdkOperationResult Install(
+        IReadOnlyList<string> paths,
+        IProgress<OperationStepProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+        => Apply(paths, install: true, progress, cancellationToken);
+
+    /// <summary>Remove each of <paramref name="paths"/>.</summary>
+    public SdkOperationResult Remove(
+        IReadOnlyList<string> paths,
+        IProgress<OperationStepProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+        => Apply(paths, install: false, progress, cancellationToken);
+
+    /// <summary>
+    /// Update packages. With no <paramref name="paths"/> this is <c>android sdk update</c>, which updates
+    /// everything installed.
+    /// </summary>
+    public SdkOperationResult Update(
+        IReadOnlyList<string>? paths = null,
+        IProgress<OperationStepProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (paths is { Count: > 0 })
+            return Apply(paths, install: true, progress, cancellationToken, verb: "update");
+
+        Report(progress, StepApply, OperationStepState.Running);
+        var output = cli.Run(["sdk", "update", .. ChannelFlags()], cancellationToken,
+            line => Stream(progress, StepApply, line));
+
+        if (output.HasProblems)
+        {
+            Report(progress, StepApply, OperationStepState.Error, output.Problems[0]);
+            return new SdkOperationResult(false, $"Update failed: {output.ProblemText}",
+                new Dictionary<string, string>());
+        }
+
+        Report(progress, StepApply, OperationStepState.Done);
+        Report(progress, StepVerify, OperationStepState.Done, "not needed");
+        return new SdkOperationResult(true, "Updated every installed package.",
+            new Dictionary<string, string>());
+    }
+
+    SdkOperationResult Apply(
+        IReadOnlyList<string> paths,
+        bool install,
+        IProgress<OperationStepProgress>? progress,
+        CancellationToken cancellationToken,
+        string? verb = null)
+    {
+        var failed = new Dictionary<string, string>();
+        Report(progress, StepApply, OperationStepState.Running);
+
+        for (var i = 0; i < paths.Count; i++)
+        {
+            var path = paths[i];
+            var step = SubStepId(i);
+            Report(progress, step, OperationStepState.Running);
+
+            try
+            {
+                var command = verb ?? (install ? "install" : "remove");
+                // Channel flags apply to install/update, not remove — passing --canary to a removal
+                // would be rejected as an unknown option.
+                var flags = command == "remove" ? Array.Empty<string>() : ChannelFlags();
+                var output = cli.Run(["sdk", command, path, .. flags], cancellationToken,
+                    line => Stream(progress, step, line));
+
+                if (output.HasProblems)
+                {
+                    failed[path] = output.ProblemText;
+                    Report(progress, step, OperationStepState.Error, output.Problems[0]);
+                }
+                else
+                {
+                    Report(progress, step, OperationStepState.Done);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Leave the remaining rows pending — they genuinely never ran.
+                Report(progress, step, OperationStepState.Warning, "cancelled");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failed[path] = ex.Message;
+                Report(progress, step, OperationStepState.Error, ex.Message);
+            }
+        }
+
+        Report(progress, StepApply,
+            failed.Count == 0 ? OperationStepState.Done
+            : failed.Count == paths.Count ? OperationStepState.Error
+            : OperationStepState.Warning);
+
+        // Verify against a fresh listing rather than trusting what just happened. This is the only
+        // trustworthy signal that the packages really are (or aren't) there.
+        Report(progress, StepVerify, OperationStepState.Running);
+        var unverified = Verify(paths.Where(p => !failed.ContainsKey(p)).ToArray(), install, cancellationToken);
+        foreach (var path in unverified)
+            failed.TryAdd(path, install
+                ? "the CLI reported success but the package still isn't installed"
+                : "the CLI reported success but the package is still installed");
+
+        Report(progress, StepVerify,
+            failed.Count == 0 ? OperationStepState.Done : OperationStepState.Warning,
+            failed.Count == 0 ? null : $"{failed.Count} not confirmed");
+
+        return Summarise(paths, install, failed, verb);
+    }
+
+    /// <summary>
+    /// Which of <paramref name="paths"/> did <b>not</b> reach the expected installed state. An unreadable
+    /// listing means we can't say, so nothing is reported as unverified — better to stay quiet than to
+    /// invent failures for packages that may well be fine.
+    /// </summary>
+    IReadOnlyList<string> Verify(IReadOnlyList<string> paths, bool shouldBeInstalled, CancellationToken token)
+    {
+        if (paths.Count == 0) return [];
+
+        try
+        {
+            var catalog = List(includeAvailable: true, cancellationToken: token);
+            var byPath = catalog.Packages.ToDictionary(p => p.Path, StringComparer.OrdinalIgnoreCase);
+
+            return paths
+                .Where(path => !byPath.TryGetValue(path, out var package) || package.Installed != shouldBeInstalled)
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [];
+        }
+    }
+
+    static SdkOperationResult Summarise(
+        IReadOnlyList<string> paths, bool install, Dictionary<string, string> failed, string? verb)
+    {
+        var action = verb ?? (install ? "install" : "remove");
+        var done = paths.Count - failed.Count;
+
+        if (failed.Count == 0)
+            return new SdkOperationResult(true,
+                $"{Verbed(action)} {done} package{(done == 1 ? "" : "s")}.", failed);
+
+        if (done == 0)
+            return new SdkOperationResult(false,
+                $"Couldn't {action} {(paths.Count == 1 ? "the package" : "any of the packages")}. " +
+                First(failed), failed);
+
+        return new SdkOperationResult(false,
+            $"{Verbed(action)} {done} of {paths.Count}; {failed.Count} failed. " + First(failed), failed);
+    }
+
+    static string Verbed(string action) => action switch
+    {
+        "install" => "Installed",
+        "remove" => "Removed",
+        "update" => "Updated",
+        _ => action,
+    };
+
+    static string First(Dictionary<string, string> failed)
+    {
+        var (path, reason) = failed.First();
+        return $"{path}: {reason}";
+    }
+
+    /// <summary>
+    /// The channel flags for the user's setting. These belong to the <i>subcommand</i>, unlike
+    /// <c>--sdk</c> which is global — so they're appended here rather than in the runner.
+    /// </summary>
+    string[] ChannelFlags() => settings.Get().Channel switch
+    {
+        SdkChannel.Beta => ["--beta"],
+        SdkChannel.Canary => ["--canary"],
+        _ => [],
+    };
+
+    static string SubStepId(int index) => $"{StepApply}:{index}";
+
+    static void Report(IProgress<OperationStepProgress>? p, string id, OperationStepState state, string? detail = null)
+        => p?.Report(new OperationStepProgress(id, state) { Detail = detail });
+
+    static void Stream(IProgress<OperationStepProgress>? p, string id, string line)
+        => p?.Report(new OperationStepProgress(id, OperationStepState.Running) { Output = line });
+}

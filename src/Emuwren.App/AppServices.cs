@@ -2,6 +2,7 @@ using Emuwren.Core.Cli;
 using Emuwren.Core.Doctor;
 using Emuwren.Core.Env;
 using Emuwren.Core.Processes;
+using Emuwren.Core.Sdk;
 using Emuwren.Core.Settings;
 using Emuwren.Core.Store;
 
@@ -23,6 +24,7 @@ public sealed class AppServices
     public AndroidCliService Cli { get; }
     public EnvironmentService Environment { get; }
     public DoctorService Doctor { get; }
+    public SdkService Sdk { get; }
 
     /// <param name="root">Store root; null means this profile's real store.</param>
     /// <param name="runner">Overrides the process runner (tests and headless renders supply a fake, so
@@ -47,6 +49,7 @@ public sealed class AppServices
         Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext));
         Environment = new EnvironmentService(EnvironmentEditor, Files);
         Doctor = new DoctorService(Cli, Environment, Files);
+        Sdk = new SdkService(cliRunner, Settings);
     }
 
     /// <summary>

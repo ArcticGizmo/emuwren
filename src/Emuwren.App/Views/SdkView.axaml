@@ -4,23 +4,155 @@
              x:Class="Emuwren.App.Views.SdkView"
              x:DataType="vm:SdkViewModel">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="760" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="20">
+    <UserControl.Styles>
+        <!-- Filter pills: radio buttons rendered as a segmented control. -->
+        <Style Selector="RadioButton.pill">
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Background" Value="{StaticResource ButtonBgBrush}" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="RadioButton.pill:checked">
+            <Setter Property="Foreground" Value="{StaticResource TitleBrush}" />
+            <Setter Property="Background" Value="#3360A5FA" />
+        </Style>
+    </UserControl.Styles>
 
-            <StackPanel Spacing="3">
-                <TextBlock Classes="pagetitle" Text="SDK" />
-                <TextBlock Classes="help"
-                           Text="Install, update, and remove Android SDK packages, grouped by API level." />
-            </StackPanel>
+    <DockPanel Margin="32,28,32,24" LastChildFill="True">
 
-            <Border Classes="panel">
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="phead" Text="PACKAGES" />
-                    <TextBlock Classes="help"
-                               Text="Coming in a later milestone: the full package catalogue, searchable and grouped by category and API level, with multi-select install and live download progress." />
+        <!-- Header + query controls -->
+        <StackPanel DockPanel.Dock="Top" Spacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Classes="pagetitle" Text="SDK" />
+                    <TextBlock Classes="help" Text="{Binding Summary}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="secondary" Content="Refresh" VerticalAlignment="Top"
+                        Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsLoading}" />
+            </Grid>
+
+            <!-- The CLI isn't there: nothing below will work, so say so and point at the fix. -->
+            <Border Classes="panel" IsVisible="{Binding !HasCatalog}">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="help" Text="{Binding Summary}" />
+                    <Button Classes="primary" Content="Go to Home" HorizontalAlignment="Left"
+                            Command="{Binding GoHomeCommand}" IsVisible="{Binding !IsLoading}" />
                 </StackPanel>
             </Border>
 
+            <StackPanel Spacing="10" IsVisible="{Binding HasCatalog}">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                    <TextBox Grid.Column="0" Text="{Binding Search}"
+                             PlaceholderText="Search paths and descriptions — e.g. “36 playstore x86_64”" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding CategoryChoices}"
+                              SelectedItem="{Binding SelectedCategory}" MinWidth="160" />
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding ApiChoices}"
+                              SelectedItem="{Binding SelectedApi}" MinWidth="140" />
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                        <RadioButton Classes="pill" GroupName="sdkFilter" Content="All"
+                                     IsChecked="{Binding FilterAll}" />
+                        <RadioButton Classes="pill" GroupName="sdkFilter" Content="Installed"
+                                     IsChecked="{Binding FilterInstalled}" />
+                        <RadioButton Classes="pill" GroupName="sdkFilter" Content="Not installed"
+                                     IsChecked="{Binding FilterNotInstalled}" />
+                        <RadioButton Classes="pill" GroupName="sdkFilter" Content="Updatable"
+                                     IsChecked="{Binding FilterUpdatable}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                        <Button Classes="secondary" Content="Select shown" Padding="10,5" FontSize="12"
+                                Command="{Binding SelectShownCommand}" />
+                        <Button Classes="secondary" Content="Clear filters" Padding="10,5" FontSize="12"
+                                Command="{Binding ClearFiltersCommand}" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
         </StackPanel>
-    </ScrollViewer>
+
+        <!-- Action bar, pinned to the bottom so it's reachable however far down the list you are -->
+        <Border DockPanel.Dock="Bottom" Margin="0,14,0,0" IsVisible="{Binding HasCatalog}">
+            <StackPanel Spacing="10">
+                <TextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                           Classes.ok="{Binding !MessageIsError}"
+                           Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                           IsVisible="{Binding HasMessage}" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Classes="primary" Content="{Binding InstallLabel}"
+                            Command="{Binding InstallSelectedCommand}"
+                            IsEnabled="{Binding HasSelection}" />
+                    <Button Classes="danger" Content="{Binding RemoveLabel}"
+                            Command="{Binding RemoveSelectedCommand}"
+                            IsEnabled="{Binding HasSelection}" />
+                    <Button Classes="secondary" Content="Clear selection"
+                            Command="{Binding ClearSelectionCommand}"
+                            IsVisible="{Binding HasSelection}" />
+                    <Border Width="1" Background="{StaticResource BorderBrush}" Margin="4,2" />
+                    <Button Classes="secondary" Content="Update all installed"
+                            Command="{Binding UpdateAllCommand}" IsEnabled="{Binding !IsBusy}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- The list. Flat (headers interleaved with packages) so it can virtualise — a nested
+             ItemsControl per group would realise all ~600 rows at once. -->
+        <Border Classes="panel" Margin="0,14,0,0" Padding="8,10" IsVisible="{Binding HasCatalog}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.DataTemplates>
+
+                        <DataTemplate DataType="vm:SdkGroupRowViewModel">
+                            <Grid ColumnDefinitions="*,Auto" Margin="6,14,6,4">
+                                <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="12"
+                                           FontWeight="SemiBold" LetterSpacing="0.5"
+                                           Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="11"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                        </DataTemplate>
+
+                        <DataTemplate DataType="vm:SdkPackageRowViewModel">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="6,3,6,3">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}"
+                                          VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{Binding Leaf}" Classes="mono" FontSize="12.5"
+                                                   Foreground="{Binding LeafBrush}" />
+                                        <TextBlock Text="{Binding Variant}" FontSize="11"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   VerticalAlignment="Center"
+                                                   IsVisible="{Binding HasVariant}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Description}" FontSize="11"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{Binding VersionDisplay}" Classes="mono"
+                                           FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                           VerticalAlignment="Center" />
+                                <Border Grid.Column="3" VerticalAlignment="Center" MinWidth="66"
+                                        IsVisible="{Binding HasStatus}"
+                                        Background="#14FFFFFF" CornerRadius="10" Padding="8,2">
+                                    <TextBlock Text="{Binding Status}" FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Foreground="{Binding StatusBrush}" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+
+                    </ItemsControl.DataTemplates>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+    </DockPanel>
 </UserControl>
