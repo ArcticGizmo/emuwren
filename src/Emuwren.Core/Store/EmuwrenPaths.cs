@@ -1,0 +1,30 @@
+namespace Emuwren.Core.Store;
+
+/// <summary>
+/// The machine-local store layout (default root <c>%LOCALAPPDATA%\emuwren</c>, or
+/// <c>emuwren (Dev)</c> for a dev instance — see <see cref="AppProfile"/>). An interface so tests can
+/// point it at a temp dir and the Core stays OS-agnostic.
+/// </summary>
+public interface IEmuwrenPaths
+{
+    /// <summary>Root of the store.</summary>
+    string Root { get; }
+
+    /// <summary>The user-settings file.</summary>
+    string SettingsFile { get; }
+
+    /// <summary>Cached SDK catalogue, so the SDK page can render before the CLI has been re-queried.</summary>
+    string SdkCacheFile { get; }
+}
+
+/// <summary>Filesystem implementation of <see cref="IEmuwrenPaths"/>.</summary>
+public sealed class EmuwrenPaths : IEmuwrenPaths
+{
+    public EmuwrenPaths(string? root = null)
+        => Root = root ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppProfile.DataFolderName);
+
+    public string Root { get; }
+    public string SettingsFile => Path.Combine(Root, "settings.json");
+    public string SdkCacheFile => Path.Combine(Root, "sdk-catalog.json");
+}

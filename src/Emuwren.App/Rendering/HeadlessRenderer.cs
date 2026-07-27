@@ -1,0 +1,116 @@
+using System;
+using System.IO;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using Emuwren.App.ViewModels;
+using Emuwren.App.Views;
+using Emuwren.Core.Changelog;
+using Emuwren.Core.Operations;
+
+namespace Emuwren.App.Rendering;
+
+/// <summary>
+/// Renders the app's views to PNG on a headless Skia platform, so the UI can be eyeballed without a
+/// display. Invoked via <c>emuwren render &lt;dir&gt;</c>.
+/// </summary>
+internal static class HeadlessRenderer
+{
+    public static int RenderAll(string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        try
+        {
+            AppBuilder.Configure<App>()
+                .UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .WithInterFont()
+                .SetupWithoutStarting();
+
+            // A temp store root, so a render never reads or writes the real settings file.
+            var root = Path.Combine(Path.GetTempPath(), "emuwren-render-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var services = new AppServices(root);
+                var vm = new MainWindowViewModel(services);
+
+                foreach (var page in vm.Pages)
+                {
+                    vm.CurrentPage = page;
+                    Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
+                }
+
+                RenderChangelog(outDir);
+                RenderProgressModal(outDir);
+            }
+            finally
+            {
+                try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
+            }
+
+            Console.WriteLine($"rendered to {Path.GetFullPath(outDir)}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"headless render failed: {ex.Message}");
+            return 1;
+        }
+    }
+
+    /// <summary>The "what's new" window (the post-update popup / About viewer), over the real changelog.</summary>
+    static void RenderChangelog(string outDir)
+    {
+        var markdown = Changelog.ChangelogMarkdown.LoadEmbedded();
+        var sections = markdown is null ? [] : ChangelogParser.Parse(markdown);
+        var window = new ChangelogWindow("What's new in Emuwren", "Recent releases", sections);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "changelog.png"));
+        window.Close();
+    }
+
+    /// <summary>
+    /// The operation checklist mid-run, with a representative mix of states so every indicator (pending,
+    /// running spinner, warning, done) and the live-output box are visible in one frame.
+    /// </summary>
+    static void RenderProgressModal(string outDir)
+    {
+        var progress = new OperationProgressViewModel("Installing SDK packages");
+        progress.Load(
+        [
+            new OperationStep("locate", "Locate the Android CLI"),
+            new OperationStep("install", "Install 2 packages"),
+            new OperationStep("install:0", "platforms/android-36") { SubStep = true },
+            new OperationStep("install:1", "system-images/android-36/google_apis/x86_64") { SubStep = true },
+            new OperationStep("refresh", "Refresh the package list"),
+        ]);
+        progress.Apply(new("locate", OperationStepState.Done));
+        progress.Apply(new("install", OperationStepState.Running));
+        progress.Apply(new("install:0", OperationStepState.Done));
+        progress.Apply(new("install:1", OperationStepState.Running));
+        foreach (var line in new[]
+                 {
+                     "Downloading system-images;android-36;google_apis;x86_64",
+                     "  [==================>            ] 62%",
+                     "Unzipping…",
+                 })
+            progress.Apply(new("install:1", OperationStepState.Running) { Output = line });
+
+        var window = new OperationProgressWindow { DataContext = progress };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "operation_progress.png"));
+        window.Close();
+    }
+
+    static void Capture(MainWindowViewModel vm, string path)
+    {
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(path);
+        window.Close();
+    }
+}

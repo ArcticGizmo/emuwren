@@ -1,0 +1,69 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        x:Class="Emuwren.App.Views.OperationProgressWindow"
+        x:DataType="vm:OperationProgressViewModel"
+        Width="560" MinHeight="240" SizeToContent="Height" MaxHeight="760"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource FormBgBrush}"
+        Title="Emuwren">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="24">
+
+        <TextBlock Grid.Row="0" Text="{Binding Heading}" Classes="pagetitle" FontSize="17"
+                   TextWrapping="Wrap" />
+
+        <ScrollViewer Grid.Row="1" Margin="0,16,0,12" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Steps}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OperationStepViewModel">
+                        <StackPanel Margin="{Binding RowMargin}" Spacing="4">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                <!-- Indicator: a spinning ring while running, a coloured glyph otherwise. -->
+                                <Panel Grid.Column="0" Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,0,0">
+                                    <Ellipse Width="14" Height="14" StrokeThickness="1.5"
+                                             Stroke="{Binding IndicatorBrush}"
+                                             IsVisible="{Binding ShowStaticIndicator}" />
+                                    <TextBlock Text="{Binding Glyph}" FontSize="9" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{Binding IndicatorBrush}"
+                                               IsVisible="{Binding ShowStaticIndicator}" />
+                                    <Ellipse Width="14" Height="14" StrokeThickness="2"
+                                             Stroke="{DynamicResource AccentBrush}"
+                                             StrokeDashArray="3,2"
+                                             IsVisible="{Binding IsRunning}" />
+                                </Panel>
+
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Text="{Binding Label}" FontSize="{Binding LabelSize}"
+                                               FontFamily="{Binding LabelFont}"
+                                               Foreground="{Binding LabelBrush}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Detail}" FontSize="11"
+                                               Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                               IsVisible="{Binding HasDetail}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Live output tail, only while it matters (running, or it didn't succeed). -->
+                            <Border IsVisible="{Binding ShowOutput}" Margin="26,2,0,4"
+                                    Background="#12000000" CornerRadius="6" Padding="10,8"
+                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                <TextBlock Text="{Binding LiveOutput}" Classes="mono" FontSize="11"
+                                           Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" />
+                            </Border>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Spacing="12">
+            <TextBlock Text="{Binding Summary}" Foreground="{Binding SummaryBrush}" FontSize="13"
+                       TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
+            <Button Classes="primary" Content="Close" HorizontalAlignment="Right"
+                    IsEnabled="{Binding CanClose}" Click="OnClose" />
+        </StackPanel>
+    </Grid>
+</Window>

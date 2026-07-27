@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             x:Class="Emuwren.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="680" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="20">
+
+            <StackPanel Spacing="3">
+                <TextBlock Classes="pagetitle" Text="Settings" />
+                <TextBlock Classes="help" Text="How Emuwren behaves." />
+            </StackPanel>
+
+            <Border Classes="panel">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="phead" Text="CHANGELOG" />
+                    <CheckBox IsChecked="{Binding ShowChangelogOnUpdate}"
+                              Content="Show what's new after an update"
+                              Foreground="{StaticResource FgBrush}" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

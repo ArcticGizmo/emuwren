@@ -1,0 +1,54 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             x:Class="Emuwren.App.Views.AboutView"
+             x:DataType="vm:AboutViewModel">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="680" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="20">
+
+            <StackPanel Spacing="3">
+                <TextBlock Classes="pagetitle" Text="About" />
+                <TextBlock Classes="help" Text="Manage the Android CLI, its SDK packages, and your emulators." />
+            </StackPanel>
+
+            <Border Classes="panel">
+                <StackPanel Spacing="14">
+                    <TextBlock Classes="phead" Text="VERSION" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="Emuwren" Classes="field" />
+                        <TextBlock Text="{Binding Version, StringFormat='v{0}'}" Classes="mono" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Classes="secondary" Content="Check for updates"
+                                Command="{Binding CheckForUpdatesCommand}" />
+                        <Button Classes="primary" Content="Download &amp; install"
+                                Command="{Binding ApplyUpdateCommand}"
+                                IsVisible="{Binding UpdateAvailable}" />
+                        <Button Classes="secondary" Content="View changelog"
+                                Command="{Binding ViewChangelogCommand}" />
+                    </StackPanel>
+                    <TextBlock Classes="help" Text="{Binding UpdateStatus}"
+                               IsVisible="{Binding UpdateStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="panel">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="phead" Text="LINKS" />
+                    <StackPanel Spacing="8">
+                        <Button Classes="secondary" HorizontalAlignment="Left"
+                                Content="{Binding RepoUrlText}" Command="{Binding OpenRepoCommand}" />
+                        <Button Classes="secondary" HorizontalAlignment="Left"
+                                Content="{Binding IssuesUrlText}" Command="{Binding OpenIssuesCommand}" />
+                        <Button Classes="secondary" HorizontalAlignment="Left"
+                                Content="{Binding AndroidCliDocsUrlText}"
+                                Command="{Binding OpenAndroidCliDocsCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

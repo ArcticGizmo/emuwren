@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             x:Class="Emuwren.App.Views.SdkView"
+             x:DataType="vm:SdkViewModel">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="20">
+
+            <StackPanel Spacing="3">
+                <TextBlock Classes="pagetitle" Text="SDK" />
+                <TextBlock Classes="help"
+                           Text="Install, update, and remove Android SDK packages, grouped by API level." />
+            </StackPanel>
+
+            <Border Classes="panel">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="phead" Text="PACKAGES" />
+                    <TextBlock Classes="help"
+                               Text="Coming in a later milestone: the full package catalogue, searchable and grouped by category and API level, with multi-select install and live download progress." />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

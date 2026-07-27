@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Emuwren.Core/Emuwren.Core.csproj" />
+    <Project Path="src/Emuwren.App/Emuwren.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Emuwren.Tests/Emuwren.Tests.csproj" />
+  </Folder>
+</Solution>

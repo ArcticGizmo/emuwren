@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             x:Class="Emuwren.App.Views.HomeView"
+             x:DataType="vm:HomeViewModel">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="20">
+
+            <StackPanel Spacing="3">
+                <TextBlock Classes="pagetitle" Text="Home" />
+                <TextBlock Classes="help"
+                           Text="The state of the Android toolchain on this machine, and how to fix whatever isn't right." />
+            </StackPanel>
+
+            <Border Classes="panel">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="phead" Text="SETUP CHECKS" />
+                    <TextBlock Classes="help"
+                               Text="Coming in the next milestone: whether the Android CLI is installed and which version, whether ANDROID_HOME is set and points at a real SDK, and whether platform-tools is on your PATH — each with a fix beside it." />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
