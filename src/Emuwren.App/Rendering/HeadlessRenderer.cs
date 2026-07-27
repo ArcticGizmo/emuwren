@@ -1,9 +1,13 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Emuwren.App.ViewModels;
 using Emuwren.App.Views;
 using Emuwren.Core.Changelog;
@@ -50,7 +54,18 @@ internal static class HeadlessRenderer
                     if (page is SdkViewModel sdk)
                         PumpUntil(() => !sdk.IsLoading && sdk.Rows.Count > 0, timeoutMs: 60_000);
 
+                    // The AVD list is read off disk plus an adb probe — quick, but still asynchronous.
+                    if (page is EmulatorsViewModel emulators)
+                        PumpUntil(() => !emulators.IsRefreshing);
+
                     Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
+
+                    // The other two emulator tabs, which is where most of this page lives.
+                    if (page is EmulatorsViewModel tabbed && tabbed.Avds.Count > 0)
+                    {
+                        CaptureTab(vm, 1, Path.Combine(outDir, "main_emulators_run.png"));
+                        CaptureTab(vm, 2, Path.Combine(outDir, "main_emulators_debug.png"));
+                    }
 
                     // A second SDK frame showing system images: the one category the per-API split exists
                     // for, and the one a flat list can't cope with (311 of the ~600 packages).
@@ -134,6 +149,29 @@ internal static class HeadlessRenderer
         window.Show();
         Dispatcher.UIThread.RunJobs();
         window.CaptureRenderedFrame()?.Save(path);
+        window.Close();
+    }
+
+    /// <summary>
+    /// Capture a page whose detail pane is a <c>TabControl</c>, with tab <paramref name="index"/> selected.
+    /// The tabs are found by walking the visual tree rather than driven from the view-model, because which
+    /// tab is showing is view state and the view-model rightly knows nothing about it.
+    /// </summary>
+    static void CaptureTab(MainWindowViewModel vm, int index, string path)
+    {
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        if (window.GetVisualDescendants().OfType<TabControl>().FirstOrDefault() is { } tabs
+            && index < tabs.ItemCount)
+        {
+            tabs.SelectedIndex = index;
+            Dispatcher.UIThread.RunJobs();
+            Dispatcher.UIThread.RunJobs();
+            window.CaptureRenderedFrame()?.Save(path);
+        }
+
         window.Close();
     }
 

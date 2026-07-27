@@ -7,4 +7,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Setup checks with fixes attached.** Home reports the Android CLI, `ANDROID_HOME`, `platform-tools`
+  on your PATH, and adb — each with a button that fixes it.
+- **Installs the Android CLI for you**, via winget or Google's own installer. No admin rights either way.
+- **Sets `ANDROID_HOME` and extends your PATH** at user scope, so no UAC prompt. Both PATH edits show
+  you the full before and after first.
+- **A real SDK manager.** All ~600 packages, grouped by category and API level, searchable, with
+  multi-select install and remove and live download progress.
+- **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD,
+  written straight into its `config.ini` — every key Emuwren doesn't own is left exactly as it was.
+- **Start, cold boot, stop, wipe, and screenshot** your virtual devices.
+- **A live logcat** with a severity floor and a tag/message filter. Stack frames survive the filter,
+  which is the point of having one.
+- **`emuwren doctor`** prints the same setup checks headlessly and exits with the problem count.
+- **A "what's new" window** after an update, and update notifications with in-app install.
+
+### Notes
+
+- Windows only, and unsigned for now.
+- Codename API levels (`android-CANARY`) and dotted ones (`android-36.1`) sort where you'd expect,
+  which took more effort than it sounds like it should have.
+
 ---

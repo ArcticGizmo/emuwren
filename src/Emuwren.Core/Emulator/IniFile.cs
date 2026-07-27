@@ -1,0 +1,96 @@
+namespace Emuwren.Core.Emulator;
+
+/// <summary>
+/// A flat <c>key=value</c> file (an AVD's <c>config.ini</c> and its sibling <c>&lt;name&gt;.ini</c>), edited
+/// <b>in place</b>: reading and writing preserves the original line order, any comments, any blank lines,
+/// and every key this app doesn't understand.
+/// </summary>
+/// <remarks>
+/// A real <c>config.ini</c> has ~45 keys, of which Emuwren exposes about eight. The other thirty-odd
+/// configure the camera, the sensors, the SD card, the device hash — things the emulator needs and
+/// Emuwren has no opinion about. Rewriting the file from a model would throw all of that away and quietly
+/// break the AVD, so edits are surgical: change the lines asked for, leave every other byte alone.
+/// </remarks>
+public sealed class IniFile
+{
+    /// <summary>The file's lines, verbatim. Mutated in place by <see cref="Set"/>.</summary>
+    readonly List<string> _lines;
+
+    IniFile(IEnumerable<string> lines) => _lines = [.. lines];
+
+    /// <summary>Parse from text.</summary>
+    public static IniFile Parse(string text)
+        => new(text.Replace("\r\n", "\n").Split('\n'));
+
+    /// <summary>Parse from already-split lines.</summary>
+    public static IniFile FromLines(IEnumerable<string> lines) => new(lines);
+
+    /// <summary>An empty file, for building one from nothing.</summary>
+    public static IniFile Empty() => new([]);
+
+    /// <summary>The value for <paramref name="key"/>, or null if it isn't present.</summary>
+    public string? Get(string key)
+    {
+        foreach (var line in _lines)
+            if (SplitKey(line) is { } found && Same(found.Key, key))
+                return found.Value;
+        return null;
+    }
+
+    /// <summary>Every key present, in file order.</summary>
+    public IReadOnlyList<string> Keys =>
+        _lines.Select(SplitKey).Where(p => p is not null).Select(p => p!.Value.Key).ToArray();
+
+    /// <summary>
+    /// Set <paramref name="key"/>, replacing the existing line if there is one and appending otherwise.
+    /// A null or empty <paramref name="value"/> removes the key.
+    /// </summary>
+    public void Set(string key, string? value)
+    {
+        for (var i = 0; i < _lines.Count; i++)
+        {
+            if (SplitKey(_lines[i]) is not { } found || !Same(found.Key, key)) continue;
+
+            if (value is null)
+            {
+                _lines.RemoveAt(i);
+            }
+            else
+            {
+                // Keep the key's original spelling — the emulator is case-sensitive about some of these,
+                // and a caller's casing shouldn't silently rewrite the file's.
+                _lines[i] = $"{found.Key}={value}";
+            }
+            return;
+        }
+
+        if (value is null) return;
+
+        // Appending: drop a trailing blank line first so keys don't end up separated from the block.
+        while (_lines.Count > 0 && _lines[^1].Trim().Length == 0) _lines.RemoveAt(_lines.Count - 1);
+        _lines.Add($"{key}={value}");
+    }
+
+    /// <summary>The file's text, with a trailing newline.</summary>
+    public string ToText()
+    {
+        var body = string.Join(Environment.NewLine, _lines.Where((l, i) => i < _lines.Count - 1 || l.Length > 0));
+        return body.Length == 0 ? "" : body + Environment.NewLine;
+    }
+
+    /// <summary>Split a line into key and value, or null if it isn't a <c>key=value</c> line.</summary>
+    static (string Key, string Value)? SplitKey(string line)
+    {
+        // A comment or a blank line carries no key. The emulator writes '#' comments; ';' is accepted too
+        // since ini files elsewhere use it and treating one as a key would corrupt the file.
+        var trimmed = line.TrimStart();
+        if (trimmed.Length == 0 || trimmed[0] is '#' or ';') return null;
+
+        var equals = line.IndexOf('=');
+        if (equals <= 0) return null;
+
+        return (line[..equals].Trim(), line[(equals + 1)..].Trim());
+    }
+
+    static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+}

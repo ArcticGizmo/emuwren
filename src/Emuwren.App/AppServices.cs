@@ -1,5 +1,6 @@
 using Emuwren.Core.Cli;
 using Emuwren.Core.Doctor;
+using Emuwren.Core.Emulator;
 using Emuwren.Core.Env;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Sdk;
@@ -25,6 +26,9 @@ public sealed class AppServices
     public EnvironmentService Environment { get; }
     public DoctorService Doctor { get; }
     public SdkService Sdk { get; }
+    public EmulatorService Emulators { get; }
+    public AdbService Adb { get; }
+    public SdkTools Tools { get; }
 
     /// <param name="root">Store root; null means this profile's real store.</param>
     /// <param name="runner">Overrides the process runner (tests and headless renders supply a fake, so
@@ -32,11 +36,13 @@ public sealed class AppServices
     /// <param name="environmentEditor">Overrides the environment editor — essential for tests, which must
     /// never touch the real <c>HKCU\Environment</c>.</param>
     /// <param name="files">Overrides filesystem probing.</param>
+    /// <param name="avdRoot">Overrides the AVD directory; null means the real one for this user.</param>
     public AppServices(
         string? root = null,
         IProcessRunner? runner = null,
         IEnvironmentEditor? environmentEditor = null,
-        IFileProbe? files = null)
+        IFileProbe? files = null,
+        string? avdRoot = null)
     {
         Paths = new EmuwrenPaths(root);
         Settings = new FileSettingsStore(Paths);
@@ -50,6 +56,12 @@ public sealed class AppServices
         Environment = new EnvironmentService(EnvironmentEditor, Files);
         Doctor = new DoctorService(Cli, Environment, Files);
         Sdk = new SdkService(cliRunner, Settings);
+
+        // The SDK's own binaries, found under the user's SDK root — the emulator half of the app needs
+        // adb and emulator.exe for everything the Android CLI doesn't expose.
+        Tools = new SdkTools(Environment, Files, () => Settings.Get().SdkPathOverride);
+        Adb = new AdbService(Runner, Tools);
+        Emulators = new EmulatorService(cliRunner, Runner, new AvdStore(avdRoot), Adb, Tools);
     }
 
     /// <summary>

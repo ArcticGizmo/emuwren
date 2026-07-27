@@ -1,0 +1,156 @@
+using Emuwren.Core.Emulator;
+
+namespace Emuwren.Tests.Emulator;
+
+public class IniFileTests
+{
+    /// <summary>An excerpt of a real AVD <c>config.ini</c>, comments and all.</summary>
+    const string Sample = """
+        AvdId=Medium_Phone
+        # a comment the emulator wrote
+        PlayStore.enabled=true
+        abi.type=x86_64
+        hw.ramSize=2048
+        hw.cpu.ncore=4
+        hw.device.hash2=MD5:2016577e1656e8e7c2adb0fac972beea
+        image.sysdir.1=system-images/android-36/google_apis_playstore/x86_64/
+        """;
+
+    [Fact]
+    public void Reads_a_value()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        Assert.Equal("2048", ini.Get("hw.ramSize"));
+        Assert.Equal("x86_64", ini.Get("abi.type"));
+    }
+
+    [Fact]
+    public void A_value_containing_an_equals_or_colon_survives()
+    {
+        // hw.device.hash2 is "MD5:...", and only the FIRST '=' separates key from value.
+        var ini = IniFile.Parse(Sample);
+
+        Assert.Equal("MD5:2016577e1656e8e7c2adb0fac972beea", ini.Get("hw.device.hash2"));
+        Assert.Equal("system-images/android-36/google_apis_playstore/x86_64/", ini.Get("image.sysdir.1"));
+    }
+
+    [Fact]
+    public void A_missing_key_reads_as_null()
+        => Assert.Null(IniFile.Parse(Sample).Get("vm.heapSize"));
+
+    [Fact]
+    public void Key_lookup_is_case_insensitive()
+        => Assert.Equal("2048", IniFile.Parse(Sample).Get("HW.RAMSIZE"));
+
+    [Fact]
+    public void A_comment_is_not_mistaken_for_a_key()
+    {
+        var keys = IniFile.Parse(Sample).Keys;
+
+        Assert.DoesNotContain(keys, k => k.StartsWith('#'));
+        Assert.Equal(7, keys.Count);
+    }
+
+    [Fact]
+    public void Setting_a_key_changes_only_that_line()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        ini.Set("hw.ramSize", "4096");
+
+        var text = ini.ToText();
+        Assert.Contains("hw.ramSize=4096", text);
+        // Everything else is intact — including the comment and the keys this app knows nothing about.
+        Assert.Contains("# a comment the emulator wrote", text);
+        Assert.Contains("hw.device.hash2=MD5:2016577e1656e8e7c2adb0fac972beea", text);
+        Assert.Contains("image.sysdir.1=system-images/android-36/google_apis_playstore/x86_64/", text);
+        Assert.Contains("AvdId=Medium_Phone", text);
+    }
+
+    [Fact]
+    public void Every_untouched_line_keeps_its_position()
+    {
+        // A real config.ini has ~45 keys, of which Emuwren exposes eight. Reordering the rest would be a
+        // gratuitous change to a file the emulator owns.
+        var before = IniFile.Parse(Sample).Keys;
+
+        var ini = IniFile.Parse(Sample);
+        ini.Set("hw.cpu.ncore", "8");
+
+        Assert.Equal(before, ini.Keys);
+    }
+
+    [Fact]
+    public void Setting_a_new_key_appends_it()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        ini.Set("vm.heapSize", "512");
+
+        Assert.Equal("512", ini.Get("vm.heapSize"));
+        Assert.EndsWith("vm.heapSize=512" + Environment.NewLine, ini.ToText());
+    }
+
+    [Fact]
+    public void Setting_a_key_keeps_the_files_own_spelling_of_it()
+    {
+        // The emulator is case-sensitive about some keys; a caller's casing shouldn't rewrite the file's.
+        var ini = IniFile.Parse("PlayStore.enabled=true");
+
+        ini.Set("playstore.ENABLED", "false");
+
+        Assert.Equal("PlayStore.enabled=false" + Environment.NewLine, ini.ToText());
+    }
+
+    [Fact]
+    public void Setting_null_removes_the_key()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        ini.Set("abi.type", null);
+
+        Assert.Null(ini.Get("abi.type"));
+        Assert.DoesNotContain("abi.type", ini.ToText());
+    }
+
+    [Fact]
+    public void Removing_a_key_that_isnt_there_is_a_no_op()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        ini.Set("not.a.key", null);
+
+        Assert.Equal(7, ini.Keys.Count);
+    }
+
+    [Fact]
+    public void A_round_trip_with_no_edits_is_byte_identical()
+    {
+        var text = Sample.ReplaceLineEndings() + Environment.NewLine;
+
+        Assert.Equal(text, IniFile.Parse(text).ToText());
+    }
+
+    [Fact]
+    public void Windows_and_unix_line_endings_both_parse()
+    {
+        Assert.Equal("1", IniFile.Parse("a=1\r\nb=2").Get("a"));
+        Assert.Equal("1", IniFile.Parse("a=1\nb=2").Get("a"));
+    }
+
+    [Fact]
+    public void An_empty_file_can_be_built_up()
+    {
+        var ini = IniFile.Empty();
+
+        ini.Set("a", "1");
+        ini.Set("b", "2");
+
+        Assert.Equal($"a=1{Environment.NewLine}b=2{Environment.NewLine}", ini.ToText());
+    }
+
+    [Fact]
+    public void Values_are_trimmed_of_incidental_spacing()
+        => Assert.Equal("2048", IniFile.Parse("hw.ramSize = 2048 ").Get("hw.ramSize"));
+}

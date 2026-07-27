@@ -12,6 +12,44 @@
                 <TextBlock Classes="help" Text="How Emuwren behaves." />
             </StackPanel>
 
+            <!-- SDK release channel -->
+            <Border Classes="panel">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="phead" Text="SDK CHANNEL" />
+                    <ComboBox ItemsSource="{Binding Channels}" SelectedItem="{Binding Channel}"
+                              MinWidth="200" HorizontalAlignment="Left" />
+                    <TextBlock Classes="help" Text="{Binding ChannelHelp}" />
+                </StackPanel>
+            </Border>
+
+            <!-- SDK path override -->
+            <Border Classes="panel">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="phead" Text="SDK LOCATION" />
+                    <TextBlock Classes="help"
+                               Text="Leave this empty and the Android CLI finds the SDK itself, via ANDROID_HOME — which is what Home helps you set. Fill it in only to point Emuwren at a different SDK without changing your environment; it's passed as --sdk on every call." />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Text="{Binding SdkPathOverride}"
+                                 PlaceholderText="(use ANDROID_HOME)" />
+                        <Button Grid.Column="1" Classes="secondary" Content="Browse…"
+                                Command="{Binding BrowseForSdkCommand}" />
+                    </Grid>
+                    <Button Classes="secondary" Content="Clear override" HorizontalAlignment="Left"
+                            Command="{Binding ClearSdkOverrideCommand}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Logcat -->
+            <Border Classes="panel">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="phead" Text="LOGCAT BUFFER" />
+                    <TextBlock Classes="help"
+                               Text="How many log lines the Debug tab keeps before dropping the oldest. A chatty device produces thousands a minute, so this is what stops the app growing without limit." />
+                    <TextBox Text="{Binding LogcatBufferText}" Width="140" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+
+            <!-- Changelog -->
             <Border Classes="panel">
                 <StackPanel Spacing="10">
                     <TextBlock Classes="phead" Text="CHANGELOG" />
@@ -20,6 +58,15 @@
                               Foreground="{StaticResource FgBrush}" />
                 </StackPanel>
             </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Classes="primary" Content="Save changes" Command="{Binding SaveCommand}" />
+            </StackPanel>
+
+            <TextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                       Classes.ok="{Binding !MessageIsError}"
+                       Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                       IsVisible="{Binding HasMessage}" />
 
         </StackPanel>
     </ScrollViewer>

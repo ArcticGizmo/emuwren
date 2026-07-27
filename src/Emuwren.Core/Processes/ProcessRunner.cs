@@ -11,7 +11,8 @@ public sealed class ProcessRunner : IProcessRunner
         IReadOnlyList<string> arguments,
         string? workingDirectory = null,
         CancellationToken cancellationToken = default,
-        Action<string>? onOutput = null)
+        Action<string>? onOutput = null,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -26,6 +27,9 @@ public sealed class ProcessRunner : IProcessRunner
         };
         foreach (var arg in arguments)
             psi.ArgumentList.Add(arg);
+        if (environment is not null)
+            foreach (var (name, value) in environment)
+                psi.Environment[name] = value;
 
         using var process = new Process { StartInfo = psi };
 

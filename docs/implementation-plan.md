@@ -348,8 +348,34 @@ pinned to reality), taxonomy extraction incl. `android-CANARY` / `UpsideDownCake
 *Exit:* 🔍 **Needs your verification** — I'll drive a small install (e.g. one build-tools) to prove the
 streaming/refresh path, but I'd rather you pick what actually gets downloaded onto your machine.
 
-### M4 — Emulators
+### M4 — Emulators ✅
 *Goal: configure, start, and debug AVDs.*
+
+Delivered as planned, plus one finding that decided the whole listing design:
+
+**`emulator.exe -list-avds` returns nothing on a stock Windows machine.** It looks for AVDs under
+`ANDROID_AVD_HOME` or `HOME`, and Windows sets neither — so it silently reports no virtual devices at all
+on a machine that has one. Setting `ANDROID_AVD_HOME` explicitly makes it work (verified). Two consequences:
+
+- **Listing reads `%USERPROFILE%\.android\avd` directly.** The disk is authoritative, and it yields each
+  AVD's full configuration in the same pass — which no command exposes. `android emulator list` gives
+  names only.
+- **Every `emulator.exe` invocation is handed `ANDROID_AVD_HOME`.** `IProcessRunner` grew an
+  `environment` parameter for exactly this.
+
+The rest of the split: lifecycle through `android emulator`, device state / logs / screenshots / properties
+through `adb`, hardware through each AVD's `config.ini`, wiping through `emulator.exe`.
+
+`config.ini` edits are surgical. A real file has ~45 keys and Emuwren exposes eight; the other thirty-odd
+configure cameras, sensors and the SD card, and rewriting the file from a model would throw them away and
+quietly break the AVD. So `IniFile` edits lines in place, preserving order, comments, and the file's own
+spelling of each key, and the original is kept as `config.ini.emuwren.bak`.
+
+Screenshots use `adb exec-out screencap -p`, not `shell` — the shell transport translates newlines and
+corrupts the PNG.
+
+*Exit:* 318 tests green; the page reads this machine's real `medium_phone` AVD correctly. 🔍 **Starting,
+wiping and logcat need your verification** — booting an emulator is heavyweight and machine-specific.
 
 1. `EmulatorService` — `List()`, `Profiles()` (`create --list-profiles`), `Create(profile)`,
    `Start(name, cold)`, `Stop(serial)`, `Remove(name)`. `start` **blocks until ready**, so it runs off
@@ -368,14 +394,20 @@ round-trip (incl. comments and unknown keys surviving a write). Services against
 
 *Exit:* 🔍 **Needs your verification** — starting an emulator is heavyweight and machine-specific.
 
-### M5 — Polish & first release
-1. `HeadlessRenderer` — every page + the changelog + progress modal to PNG, so the UI is reviewable
-   without a display; wire it as a build gate like sprig's.
-2. Settings page: update-channel preference (stable/beta/canary), changelog toggle, SDK path override,
-   logcat buffer size.
-3. `README.md` + `docs/user-guide.md`; fill `CHANGELOG.md` `v0.1.0`.
-4. Real app icon (via the `icon-prompt` skill).
-5. Tag `v0.1.0` → CI cuts the Velopack release.
+### M5 — Polish & first release (partly done)
+
+Done:
+
+1. ✅ `HeadlessRenderer` — every page, both emulator tabs, the SDK page filtered to system images, the
+   changelog window and the progress checklist, all to PNG.
+2. ✅ Settings page: SDK channel, SDK path override, logcat buffer size, changelog toggle.
+3. ✅ `README.md`, `docs/packaging.md`, and the `[Unreleased]` changelog section.
+
+Remaining:
+
+4. `docs/user-guide.md` — an end-to-end walkthrough.
+5. A real app icon (via the `icon-prompt` skill), then add `--icon` back to `vpk pack`.
+6. Tag `v0.1.0` → CI cuts the Velopack release.
 
 ---
 

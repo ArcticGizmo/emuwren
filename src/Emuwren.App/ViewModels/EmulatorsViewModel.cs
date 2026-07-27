@@ -1,15 +1,555 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Emuwren.Core.Cli;
+using Emuwren.Core.Emulator;
+using Emuwren.Core.Operations;
+
 namespace Emuwren.App.ViewModels;
 
 /// <summary>
-/// The emulator section: the AVD list with a detail pane split into Configure (hardware, via
-/// <c>config.ini</c>), Run (start / cold boot / stop / wipe / screenshot), and Debug (logcat and
-/// device properties, via adb).
+/// The emulator section: the AVD list with a detail pane split three ways —
+/// <b>Configure</b> (hardware, straight into <c>config.ini</c>), <b>Run</b> (start / cold boot / stop /
+/// wipe / screenshot), and <b>Debug</b> (live logcat and device properties, via adb).
+///
+/// The Android CLI offers only the lifecycle half; everything on Configure and Debug comes from the SDK's
+/// own binaries, which is why this page needs <c>ANDROID_HOME</c> to be right before it can do much.
 /// </summary>
-/// <remarks>Populated in M4; a shell for now.</remarks>
-public partial class EmulatorsViewModel(AppServices services, Navigator nav) : PageViewModel
+public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 {
-    readonly AppServices _services = services;
-    readonly Navigator _nav = nav;
+    readonly AppServices _services;
+    readonly Navigator _nav;
+
+    /// <summary>Cancels the logcat stream when the tab closes, the selection changes, or the page does.</summary>
+    CancellationTokenSource? _logcat;
+
+    /// <summary>Cancels a start, which blocks until the emulator has finished booting.</summary>
+    CancellationTokenSource? _starting;
+
+    /// <summary>Every logcat line received, unfiltered — the filters are applied for display only, so
+    /// tightening one and loosening it again doesn't lose history.</summary>
+    readonly List<LogcatLine> _log = [];
 
     public override string Title => "Emulators";
+
+    public event Action<OperationProgressViewModel>? OperationStarted;
+
+    public ObservableCollection<AvdViewModel> Avds { get; } = [];
+
+    /// <summary>Emulators adb sees that aren't a known AVD — started outside Emuwren, or since deleted.</summary>
+    public ObservableCollection<string> Strays { get; } = [];
+
+    public ObservableCollection<string> Profiles { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelection))]
+    private AvdViewModel? _selected;
+
+    public bool HasSelection => Selected is not null;
+
+    [ObservableProperty] private bool _isRefreshing;
+    [ObservableProperty] private bool _isBusy;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMessage))]
+    private string _message = "";
+
+    [ObservableProperty] private bool _messageIsError;
+
+    public bool HasMessage => Message.Length > 0;
+
+    [ObservableProperty] private string _summary = "Looking for virtual devices…";
+
+    /// <summary>False when adb or emulator.exe can't be found — the page can't do much without them.</summary>
+    [ObservableProperty] private bool _toolsReady;
+
+    /// <summary>What's missing, when <see cref="ToolsReady"/> is false.</summary>
+    [ObservableProperty] private string _toolsProblem = "";
+
+    // --- Create ---
+
+    [ObservableProperty] private bool _isCreating;
+    [ObservableProperty] private string? _newProfile;
+
+    // --- Configure tab (bound as text so partial input doesn't fight the user) ---
+
+    [ObservableProperty] private string _ramText = "";
+    [ObservableProperty] private string _heapText = "";
+    [ObservableProperty] private string _coresText = "";
+    [ObservableProperty] private string _widthText = "";
+    [ObservableProperty] private string _heightText = "";
+    [ObservableProperty] private string _densityText = "";
+    [ObservableProperty] private string? _gpuMode;
+    [ObservableProperty] private bool _coldBootAlways;
+
+    public IReadOnlyList<string> GpuModes => AvdHardware.GpuModes;
+
+    /// <summary>
+    /// Hardware can only be edited while the AVD is stopped — the emulator reads <c>config.ini</c> at launch
+    /// and writes its own derived files, so editing underneath a running instance is ignored at best.
+    /// </summary>
+    public bool CanEditHardware => Selected is { IsRunning: false };
+
+    // --- Debug tab ---
+
+    public ObservableCollection<LogcatLine> Log { get; } = [];
+
+    [ObservableProperty] private bool _isLogging;
+    [ObservableProperty] private string _logSearch = "";
+    [ObservableProperty] private LogLevel _logLevel = LogLevel.Verbose;
+
+    public IReadOnlyList<LogLevel> LogLevels =>
+        [LogLevel.Verbose, LogLevel.Debug, LogLevel.Info, LogLevel.Warn, LogLevel.Error, LogLevel.Fatal];
+
+    public ObservableCollection<DevicePropertyViewModel> DeviceProperties { get; } = [];
+
+    /// <summary>Where the last screenshot went, so the message can name it.</summary>
+    [ObservableProperty] private string _screenshotPath = "";
+
+    public EmulatorsViewModel(AppServices services, Navigator nav)
+    {
+        _services = services;
+        _nav = nav;
+        _services.StateChanged += () => _ = RefreshAsync();
+    }
+
+    protected override void OnActivated() => _ = RefreshAsync();
+
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        if (IsRefreshing) return;
+        IsRefreshing = true;
+        try
+        {
+            var tools = _services.Tools;
+            ToolsReady = tools.HasAdb && tools.HasEmulator;
+            ToolsProblem = ToolsReady
+                ? ""
+                : tools.SdkRoot is not { Length: > 0 }
+                    ? "ANDROID_HOME isn't set, so Emuwren can't find adb or the emulator. Fix that on Home."
+                    : !tools.HasAdb
+                        ? "The platform-tools package isn't installed, so device state, logs and screenshots are unavailable. Install it from the SDK page."
+                        : "The emulator package isn't installed. Install it from the SDK page.";
+
+            var previous = Selected?.Name;
+            var statuses = await AppServices.RunAsync(() => _services.Emulators.List());
+            var strays = await AppServices.RunAsync(() => _services.Emulators.Unmatched());
+
+            Avds.Clear();
+            foreach (var status in statuses) Avds.Add(new AvdViewModel(status));
+
+            Strays.Clear();
+            foreach (var stray in strays)
+                Strays.Add($"{stray.Serial} — {stray.AvdName ?? "unknown AVD"} ({stray.State})");
+
+            NavCount = statuses.Count(s => s.IsRunning);
+            Summary = statuses.Count switch
+            {
+                0 => "No virtual devices yet.",
+                1 => "1 virtual device.",
+                _ => $"{statuses.Count} virtual devices, {statuses.Count(s => s.IsRunning)} running.",
+            };
+
+            // Keep the user's selection across a refresh; a running/stopped transition replaces the row.
+            Selected = previous is not null
+                ? Avds.FirstOrDefault(a => a.Name == previous) ?? Avds.FirstOrDefault()
+                : Avds.FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't list virtual devices: {ex.Message}");
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
+    }
+
+    partial void OnSelectedChanged(AvdViewModel? value)
+    {
+        // A logcat belongs to one device; switching rows must not leave the old stream running.
+        StopLogcat();
+        Log.Clear();
+        DeviceProperties.Clear();
+        ScreenshotPath = "";
+
+        LoadHardware(value);
+        OnPropertyChanged(nameof(CanEditHardware));
+    }
+
+    void LoadHardware(AvdViewModel? avd)
+    {
+        var hardware = avd?.Avd.Hardware;
+        RamText = Text(hardware?.RamMb);
+        HeapText = Text(hardware?.HeapMb);
+        CoresText = Text(hardware?.Cores);
+        WidthText = Text(hardware?.ScreenWidth);
+        HeightText = Text(hardware?.ScreenHeight);
+        DensityText = Text(hardware?.Density);
+        GpuMode = hardware?.GpuMode;
+        ColdBootAlways = hardware?.ColdBoot ?? false;
+    }
+
+    // --- Create ---
+
+    [RelayCommand]
+    private async Task BeginCreateAsync()
+    {
+        Message = "";
+        IsCreating = true;
+
+        if (Profiles.Count > 0) return;
+        try
+        {
+            var profiles = await AppServices.RunAsync(() => _services.Emulators.Profiles());
+            Profiles.Clear();
+            foreach (var profile in profiles) Profiles.Add(profile);
+            NewProfile ??= Profiles.FirstOrDefault();
+        }
+        catch (AndroidCliMissingException)
+        {
+            IsCreating = false;
+            Fail("The Android CLI isn't installed. Install it from Home first.");
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't read the device profiles: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void CancelCreate() => IsCreating = false;
+
+    [RelayCommand]
+    private async Task CreateAsync()
+    {
+        if (NewProfile is not { Length: > 0 } profile) return;
+
+        IsBusy = true;
+        try
+        {
+            var created = await AppServices.RunAsync(() => _services.Emulators.Create(profile));
+            IsCreating = false;
+            Note($"Created “{created}”.");
+            await RefreshAsync();
+            Selected = Avds.FirstOrDefault(a => a.Name == created) ?? Selected;
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't create it: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    // --- Run tab ---
+
+    [RelayCommand]
+    private Task StartAsync() => StartInternal(cold: false);
+
+    [RelayCommand]
+    private Task ColdBootAsync() => StartInternal(cold: true);
+
+    /// <summary>
+    /// Start the selected AVD. The CLI's <c>start</c> blocks until the emulator has finished booting, so
+    /// this runs off the UI thread behind the progress checklist and offers a cancel.
+    /// </summary>
+    async Task StartInternal(bool cold)
+    {
+        if (Selected is not { } avd || IsBusy) return;
+
+        var modal = new OperationProgressViewModel(
+            cold ? $"Cold-booting {avd.Name}" : $"Starting {avd.Name}");
+        var step = modal.AddStep("start", cold ? "Boot from scratch" : "Boot the emulator");
+        OperationStarted?.Invoke(modal);
+
+        _starting?.Cancel();
+        _starting = new CancellationTokenSource();
+        var token = _starting.Token;
+
+        IsBusy = true;
+        step.State = OperationStepState.Running;
+        try
+        {
+            await AppServices.RunAsync(() => _services.Emulators.Start(
+                avd.Name, cold, line => step.AppendOutput(line), token));
+
+            step.State = OperationStepState.Done;
+            modal.Finish($"{avd.Name} is up.", OperationStepState.Done);
+            Note($"{avd.Name} is running.");
+        }
+        catch (OperationCanceledException)
+        {
+            step.State = OperationStepState.Warning;
+            modal.Finish("Cancelled — the emulator may still be starting.", OperationStepState.Warning);
+        }
+        catch (Exception ex)
+        {
+            step.State = OperationStepState.Error;
+            modal.Finish($"Couldn't start it: {ex.Message}", OperationStepState.Error);
+            Fail(ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+            await RefreshAsync();
+        }
+    }
+
+    /// <summary>Give up waiting for a boot. The emulator itself carries on — this only stops the wait.</summary>
+    [RelayCommand]
+    private void CancelStart() => _starting?.Cancel();
+
+    [RelayCommand]
+    private async Task StopAsync()
+    {
+        if (Selected is not { } avd) return;
+        await Do($"Stopped {avd.Name}.", () => _services.Emulators.Stop(avd.Name));
+    }
+
+    [RelayCommand]
+    private async Task RemoveAsync()
+    {
+        if (Selected is not { } avd) return;
+        await Do($"Deleted {avd.Name}.", () => _services.Emulators.Remove(avd.Name));
+    }
+
+    [RelayCommand]
+    private async Task WipeDataAsync()
+    {
+        if (Selected is not { } avd) return;
+        await Do($"Wiped {avd.Name}'s data.", () => _services.Emulators.WipeData(avd.Name));
+    }
+
+    [RelayCommand]
+    private async Task ScreenshotAsync()
+    {
+        if (Selected is not { Serial: { } serial } avd) return;
+
+        IsBusy = true;
+        try
+        {
+            // Under the working directory, per the project's capture convention — never a temp folder.
+            var directory = System.IO.Path.Combine(System.Environment.CurrentDirectory, "captures");
+            var stamp = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            var path = System.IO.Path.Combine(directory, $"{stamp}-{avd.Name}.png");
+
+            await AppServices.RunAsync(() => _services.Adb.Screenshot(serial, path));
+            ScreenshotPath = path;
+            Note($"Saved {path}.");
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't take a screenshot: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    // --- Configure tab ---
+
+    [RelayCommand]
+    private async Task SaveHardwareAsync()
+    {
+        if (Selected is not { } avd) return;
+
+        try
+        {
+            var hardware = new AvdHardware(
+                RamMb: Number(RamText, "RAM"),
+                HeapMb: Number(HeapText, "the VM heap"),
+                Cores: Number(CoresText, "the core count"),
+                ScreenWidth: Number(WidthText, "the screen width"),
+                ScreenHeight: Number(HeightText, "the screen height"),
+                Density: Number(DensityText, "the screen density"),
+                GpuMode: GpuMode,
+                ColdBoot: ColdBootAlways);
+
+            await AppServices.RunAsync(() => _services.Emulators.Store.SaveHardware(avd.Name, hardware));
+
+            Note($"Saved {avd.Name}'s hardware. The original config.ini is beside it as config.ini.emuwren.bak.");
+            await RefreshAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            Fail(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't save it: {ex.Message}");
+        }
+    }
+
+    /// <summary>Throw the field's edits away and re-read what's on disk.</summary>
+    [RelayCommand]
+    private void RevertHardware()
+    {
+        LoadHardware(Selected);
+        Message = "";
+    }
+
+    // --- Debug tab ---
+
+    [RelayCommand]
+    private async Task StartLogcatAsync()
+    {
+        if (Selected is not { Serial: { } serial } || IsLogging) return;
+
+        _logcat = new CancellationTokenSource();
+        var token = _logcat.Token;
+        IsLogging = true;
+
+        var buffer = _services.Settings.Get().LogcatBufferLines;
+
+        // IProgress<T> marshals each line onto the UI thread; the stream itself blocks until cancelled,
+        // so it has to run on a worker. Awaiting it returns here on the UI thread to clear the flag.
+        IProgress<string> sink = new Progress<string>(line => Append(LogcatLine.Parse(line), buffer));
+        try
+        {
+            await Task.Run(() =>
+            {
+                try { _services.Adb.StreamLogcat(serial, sink.Report, token); }
+                catch (OperationCanceledException) { /* the user stopped it */ }
+                catch (Exception ex) { sink.Report($"— logcat stopped: {ex.Message}"); }
+            }, token);
+        }
+        catch (OperationCanceledException) { /* stopping is not a failure */ }
+        finally
+        {
+            IsLogging = false;
+        }
+    }
+
+    [RelayCommand]
+    private void StopLogcat()
+    {
+        _logcat?.Cancel();
+        _logcat = null;
+        IsLogging = false;
+    }
+
+    [RelayCommand]
+    private async Task ClearLogAsync()
+    {
+        _log.Clear();
+        Log.Clear();
+
+        // Also clear the device's own buffer, or a restart replays everything just cleared.
+        if (Selected is { Serial: { } serial })
+        {
+            try { await AppServices.RunAsync(() => _services.Adb.ClearLogcat(serial)); }
+            catch (Exception ex) { Fail($"Cleared the view, but not the device's buffer: {ex.Message}"); }
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadPropertiesAsync()
+    {
+        if (Selected is not { Serial: { } serial }) return;
+
+        try
+        {
+            var properties = await AppServices.RunAsync(() => _services.Adb.DeviceProperties(serial));
+            DeviceProperties.Clear();
+            foreach (var (name, value) in properties)
+                DeviceProperties.Add(new DevicePropertyViewModel(name, value));
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't read the device properties: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Add a line to the history and, if it passes the filters, to the view. The history is capped so a
+    /// chatty device can't grow the process without limit.
+    /// </summary>
+    void Append(LogcatLine line, int cap)
+    {
+        _log.Add(line);
+        if (_log.Count > cap)
+        {
+            var excess = _log.Count - cap;
+            _log.RemoveRange(0, excess);
+            while (Log.Count > 0 && excess-- > 0) Log.RemoveAt(0);
+        }
+
+        if (line.Matches(LogLevel, LogSearch)) Log.Add(line);
+    }
+
+    partial void OnLogSearchChanged(string value) => ReapplyLogFilter();
+    partial void OnLogLevelChanged(LogLevel value) => ReapplyLogFilter();
+
+    /// <summary>Re-derive the visible log from the full history, so loosening a filter brings lines back.</summary>
+    void ReapplyLogFilter()
+    {
+        Log.Clear();
+        foreach (var line in _log)
+            if (line.Matches(LogLevel, LogSearch)) Log.Add(line);
+    }
+
+    // --- Plumbing ---
+
+    async Task Do(string success, Action work)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            await AppServices.RunAsync(work);
+            Note(success);
+        }
+        catch (Exception ex)
+        {
+            Fail(ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+            await RefreshAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void GoToSdk() => _nav.GoToSdk();
+
+    [RelayCommand]
+    private void GoHome() => _nav.GoHome();
+
+    static string Text(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "";
+
+    /// <summary>Parse a field, treating blank as "leave it alone" and gibberish as a legible error.</summary>
+    static int? Number(string text, string what)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            return value;
+        throw new ArgumentException($"“{text.Trim()}” isn't a number for {what}.");
+    }
+
+    void Note(string message)
+    {
+        Message = message;
+        MessageIsError = false;
+    }
+
+    void Fail(string message)
+    {
+        Message = message;
+        MessageIsError = true;
+    }
 }
+
+/// <summary>One row on the Debug tab's property list.</summary>
+public sealed record DevicePropertyViewModel(string Name, string Value);

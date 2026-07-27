@@ -34,9 +34,10 @@ public sealed class RecordingProcessRunner : IProcessRunner
         IReadOnlyList<string> arguments,
         string? workingDirectory = null,
         CancellationToken cancellationToken = default,
-        Action<string>? onOutput = null)
+        Action<string>? onOutput = null,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
-        Calls.Add(new Invocation(executable, [.. arguments], workingDirectory));
+        Calls.Add(new Invocation(executable, [.. arguments], workingDirectory, environment));
 
         foreach (var responder in _responders)
         {
@@ -64,9 +65,17 @@ public sealed class RecordingProcessRunner : IProcessRunner
     }
 
     /// <summary>One recorded call.</summary>
-    public sealed record Invocation(string Executable, IReadOnlyList<string> Arguments, string? WorkingDirectory)
+    public sealed record Invocation(
+        string Executable,
+        IReadOnlyList<string> Arguments,
+        string? WorkingDirectory,
+        IReadOnlyDictionary<string, string>? Environment = null)
     {
         /// <summary>The arguments joined with spaces, for readable assertions.</summary>
         public string ArgLine => string.Join(' ', Arguments);
+
+        /// <summary>An environment variable this call was given, or null.</summary>
+        public string? Env(string name)
+            => Environment is not null && Environment.TryGetValue(name, out var value) ? value : null;
     }
 }
