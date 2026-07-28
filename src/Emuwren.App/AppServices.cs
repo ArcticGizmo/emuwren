@@ -27,6 +27,9 @@ public sealed class AppServices
     public EnvironmentService Environment { get; }
     public DoctorService Doctor { get; }
     public SdkService Sdk { get; }
+
+    /// <summary>Last package listing on disk, so the SDK page opens with something on it.</summary>
+    public SdkCatalogCache SdkCache { get; }
     public EmulatorService Emulators { get; }
     public AdbService Adb { get; }
     public SdkTools Tools { get; }
@@ -88,7 +91,8 @@ public sealed class AppServices
         // is the fallback root — with ANDROID_HOME unset the CLI still works, and that's the state the
         // crash was reported from.
         Sdk = new SdkService(cliRunner, Settings,
-            new SdkPackageLocks(AdbServer, Tools, () => Cli.ReadInfo().SdkPath));
+            new SdkPackageLocks(AdbServer, Tools, () => Cli.ReadInfo().SdkPath), AdbServer);
+        SdkCache = new SdkCatalogCache(Paths);
         var avdStore = new AvdStore(avdRoot);
         Emulators = new EmulatorService(cliRunner, Runner, avdStore, Adb, Tools);
         // The one place the real deletion targets are resolved. Everywhere else takes them as data, so no

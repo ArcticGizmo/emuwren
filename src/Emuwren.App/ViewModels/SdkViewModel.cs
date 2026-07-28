@@ -32,6 +32,13 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
 
     SdkCatalog? _catalog;
 
+    /// <summary>How old the shown listing is when it came off disk; null once a live one replaces it.</summary>
+    string? _cachedAge;
+
+    /// <summary>The last fetch failed while a cached listing was on screen — so say so in the summary,
+    /// not just in the message, which scrolls away behind the list.</summary>
+    bool _refreshFailed;
+
     public override string Title => "SDK";
 
     public event Action<OperationProgressViewModel>? OperationStarted;
@@ -115,57 +122,108 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
     /// </summary>
     protected override void OnActivated()
     {
-        if (_catalog is null && !IsLoading) _ = RefreshAsync();
+        if (_catalog is null && !IsLoading) _ = LoadAsync(useCache: true);
     }
 
+    /// <summary>Re-read from the CLI, ignoring whatever is cached.</summary>
     [RelayCommand]
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => LoadAsync(useCache: false);
+
+    /// <summary>
+    /// Show the cached listing if there is one, then fetch a current one behind it.
+    /// </summary>
+    /// <remarks>
+    /// The fetch is the same call either way — the cache only decides whether the user waits in front of
+    /// an empty page while it runs. A fetch that fails with a cached list on screen is a message, not a
+    /// teardown of the page: yesterday's catalogue is far more useful than no catalogue, as long as it
+    /// says that's what it is.
+    /// </remarks>
+    async Task LoadAsync(bool useCache)
     {
         if (IsLoading) return;
         IsLoading = true;
         Message = "";
-        Summary = "Reading the package list — this fetches the whole repository index…";
+        _refreshFailed = false;
+
+        var settings = _services.Settings.Get();
+        ChannelLabel = settings.Channel switch
+        {
+            SdkChannel.Beta => "beta channel",
+            SdkChannel.Canary => "canary channel",
+            _ => "",
+        };
 
         try
         {
-            var catalog = await AppServices.RunAsync(() => _services.Sdk.List());
-            _catalog = catalog;
-            HasCatalog = true;
-
-            RebuildChoices(catalog);
-            ApplyQuery();
-
-            NavCount = catalog.UpdatableCount;
-            ChannelLabel = _services.Settings.Get().Channel switch
+            if (useCache && _catalog is null)
             {
-                SdkChannel.Beta => "beta channel",
-                SdkChannel.Canary => "canary channel",
-                _ => "",
-            };
-        }
-        catch (AndroidCliMissingException)
-        {
-            HasCatalog = false;
-            Summary = "The Android CLI isn't installed, so there's no package list to read.";
-            Fail("Install the Android CLI from Home first.");
-        }
-        catch (SdkListUnreadableException ex)
-        {
-            // Deliberately loud: an empty list would read as "you own no packages".
-            HasCatalog = false;
-            Summary = "Couldn't read the package list.";
-            Fail(ex.Message);
+                var cached = await AppServices.RunAsync(
+                    () => _services.SdkCache.Read(settings.Channel, settings.SdkPathOverride));
+
+                if (cached is not null)
+                {
+                    _cachedAge = cached.Age(DateTimeOffset.Now);
+                    Show(cached.Catalog);
+                }
+            }
+
+            if (!HasCatalog) Summary = "Reading the package list — this fetches the whole repository index…";
+
+            var fetchedAt = DateTimeOffset.Now;
+            var catalog = await AppServices.RunAsync(() =>
+            {
+                var fresh = _services.Sdk.List();
+                _services.SdkCache.Write(fresh, settings.Channel, settings.SdkPathOverride, fetchedAt);
+                return fresh;
+            });
+
+            _cachedAge = null;
+            Show(catalog);
         }
         catch (Exception ex)
         {
-            HasCatalog = false;
-            Summary = "Couldn't read the package list.";
-            Fail(ex.Message);
+            OnLoadFailed(ex);
         }
         finally
         {
             IsLoading = false;
+            // The summary carries "cached / updating", both of which have just changed.
+            if (HasCatalog) ApplyQuery();
         }
+    }
+
+    /// <summary>Adopt <paramref name="catalog"/> as what the page is showing.</summary>
+    void Show(SdkCatalog catalog)
+    {
+        _catalog = catalog;
+        HasCatalog = true;
+        RebuildChoices(catalog);
+        ApplyQuery();
+        NavCount = catalog.UpdatableCount;
+    }
+
+    void OnLoadFailed(Exception ex)
+    {
+        var reason = ex switch
+        {
+            AndroidCliMissingException => "Install the Android CLI from Home first.",
+            // Deliberately loud: an empty list would read as "you own no packages".
+            SdkListUnreadableException => ex.Message,
+            _ => ex.Message,
+        };
+
+        // A cached list is still on screen, so this is a failed refresh rather than a failed page.
+        if (HasCatalog)
+        {
+            _refreshFailed = true;
+            Fail($"Couldn't refresh the package list, so this is the last one Emuwren read. {reason}");
+            return;
+        }
+
+        Summary = ex is AndroidCliMissingException
+            ? "The Android CLI isn't installed, so there's no package list to read."
+            : "Couldn't read the package list.";
+        Fail(reason);
     }
 
     void RebuildChoices(SdkCatalog catalog)
@@ -244,6 +302,16 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
         };
         if (catalog.UpdatableCount > 0) parts.Add($"{catalog.UpdatableCount} updatable");
         if (ChannelLabel.Length > 0) parts.Add(ChannelLabel);
+
+        // Provenance last, and only when it isn't simply "current": a cached list that doesn't admit it
+        // is worse than no cache, because the install buttons act on what it says.
+        if (_cachedAge is { } age)
+            parts.Add(IsLoading ? $"cached {age}, updating…"
+                : _refreshFailed ? $"cached {age} — couldn't refresh"
+                : $"cached {age}");
+        else if (IsLoading)
+            parts.Add("updating…");
+
         return string.Join(" · ", parts);
     }
 
@@ -301,8 +369,7 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
         if (IsBusy) return;
 
         var modal = new OperationProgressViewModel("Updating every installed package");
-        modal.Load([new OperationStep(SdkService.StepApply, "Update installed packages"),
-                    new OperationStep(SdkService.StepVerify, "Confirm what's installed")]);
+        modal.Load(SdkService.PlanUpdateAll());
         OperationStarted?.Invoke(modal);
 
         IsBusy = true;

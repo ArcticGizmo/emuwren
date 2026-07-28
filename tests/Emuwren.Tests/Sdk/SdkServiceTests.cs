@@ -17,7 +17,8 @@ public class SdkServiceTests
     static (SdkService Service, RecordingProcessRunner Process) Build(
         string listing = "Installed packages:\nAvailable packages:\n",
         SdkChannel channel = SdkChannel.Stable,
-        SdkPackageLocks? locks = null)
+        SdkPackageLocks? locks = null,
+        AdbServerGuard? adbServer = null)
     {
         var probe = new FakeFileProbe().WithFile(Exe);
         var process = new RecordingProcessRunner
@@ -26,7 +27,17 @@ public class SdkServiceTests
         };
         var settings = new StubSettings(new EmuwrenSettings { Channel = channel });
         var cli = new AndroidCliRunner(process, new AndroidCliLocator(probe), settings, Context);
-        return (new SdkService(cli, settings, locks), process);
+        return (new SdkService(cli, settings, locks, adbServer), process);
+    }
+
+    /// <summary>An adb guard over <paramref name="processes"/>, sharing the CLI's process runner so the
+    /// test can see whether kill-server was actually issued.</summary>
+    static AdbServerGuard Guard(FakeProcessInspector processes, RecordingProcessRunner runner)
+    {
+        var probe = new FakeFileProbe().WithFile(Path.Combine(Sdk, "platform-tools", "adb.exe"));
+        var editor = new FakeEnvironmentEditor().WithPath("")
+            .WithVariable(EnvironmentService.AndroidHomeVar, Sdk);
+        return new AdbServerGuard(runner, new SdkTools(new EnvironmentService(editor, probe), probe), processes);
     }
 
     const string Sdk = @"C:\sdk";
@@ -265,6 +276,111 @@ public class SdkServiceTests
         Assert.Equal("sdk update", process.Calls[0].ArgLine);
     }
 
+    // --- Stopping adb first ---
+
+    [Fact]
+    public void Installing_stops_a_running_adb_server_before_touching_anything()
+    {
+        var adb = Path.Combine(Sdk, "platform-tools", "adb.exe");
+        var processes = new FakeProcessInspector().With(48512, "adb", adb);
+
+        var probe = new FakeFileProbe().WithFile(Exe);
+        var runner = new RecordingProcessRunner { Default = new ProcessResult("", [], 0, Listing(["emulator"], []), "") };
+        var settings = new StubSettings(new EmuwrenSettings());
+        var cli = new AndroidCliRunner(runner, new AndroidCliLocator(probe), settings, Context);
+        var service = new SdkService(cli, settings, null, Guard(processes, runner));
+
+        service.Install(["emulator"]);
+
+        // kill-server before the install, not after it.
+        var kill = runner.Calls.FindIndex(c => c.ArgLine == "kill-server");
+        var install = runner.Calls.FindIndex(c => c.ArgLine.Contains("sdk install"));
+        Assert.True(kill >= 0, "adb kill-server was never issued");
+        Assert.True(kill < install, "adb was stopped after the install rather than before it");
+    }
+
+    [Fact]
+    public void A_stopped_adb_server_is_not_stopped_again()
+    {
+        // Status is read from the process list, so "is it running" costs nothing and starts nothing.
+        var (service, process) = Build(Listing(["emulator"], []),
+            adbServer: Guard(new FakeProcessInspector(), new RecordingProcessRunner()));
+
+        service.Install(["emulator"]);
+
+        Assert.DoesNotContain(process.Calls, c => c.ArgLine == "kill-server");
+    }
+
+    [Fact]
+    public void The_adb_step_settles_as_done_when_the_server_was_not_running()
+    {
+        var reported = new List<OperationStepProgress>();
+        var (service, _) = Build(Listing(["emulator"], []),
+            adbServer: Guard(new FakeProcessInspector(), new RecordingProcessRunner()));
+
+        service.Install(["emulator"], new Progress<OperationStepProgress>(reported.Add));
+
+        var last = reported.Last(r => r.StepId == SdkService.StepStopAdb && r.Output is null);
+        Assert.Equal(OperationStepState.Done, last.State);
+        Assert.Equal("wasn't running", last.Detail);
+    }
+
+    [Fact]
+    public void An_adb_server_that_refuses_to_die_is_a_warning_and_the_install_still_runs()
+    {
+        // The point of "best effort": most packages have nothing to do with platform-tools, so a stubborn
+        // adb must not cost the user their system-image install.
+        var adb = Path.Combine(Sdk, "platform-tools", "adb.exe");
+        var processes = new FakeProcessInspector { TerminateFails = true }.With(48512, "adb", adb);
+
+        var probe = new FakeFileProbe().WithFile(Exe);
+        var runner = new RecordingProcessRunner
+        {
+            Default = new ProcessResult("", [], 0, Listing(["platforms/android-36"], []), ""),
+        };
+        var settings = new StubSettings(new EmuwrenSettings());
+        var cli = new AndroidCliRunner(runner, new AndroidCliLocator(probe), settings, Context);
+        var service = new SdkService(cli, settings, null, Guard(processes, runner));
+
+        var reported = new List<OperationStepProgress>();
+        var result = service.Install(["platforms/android-36"], new Progress<OperationStepProgress>(reported.Add));
+
+        Assert.True(result.Succeeded);
+        Assert.Contains(runner.Calls, c => c.ArgLine == "sdk install platforms/android-36");
+
+        var last = reported.Last(r => r.StepId == SdkService.StepStopAdb && r.Output is null);
+        Assert.Equal(OperationStepState.Warning, last.State);
+    }
+
+    [Fact]
+    public void A_stubborn_adb_still_cannot_sneak_platform_tools_past_the_lock_check()
+    {
+        // Stopping is best-effort; refusing is not. If adb survives and still holds the directory, running
+        // the CLI would produce the AccessDeniedException crash this all exists to prevent.
+        var adb = Path.Combine(Sdk, "platform-tools", "adb.exe");
+        var processes = new FakeProcessInspector { TerminateFails = true }.With(48512, "adb", adb);
+
+        var probe = new FakeFileProbe().WithFile(Exe);
+        var runner = new RecordingProcessRunner
+        {
+            Default = new ProcessResult("", [], 0, Listing(["platform-tools"], []), ""),
+        };
+        var settings = new StubSettings(new EmuwrenSettings());
+        var cli = new AndroidCliRunner(runner, new AndroidCliLocator(probe), settings, Context);
+        var guard = Guard(processes, runner);
+        var tools = new SdkTools(
+            new EnvironmentService(
+                new FakeEnvironmentEditor().WithPath("").WithVariable(EnvironmentService.AndroidHomeVar, Sdk),
+                probe),
+            probe);
+        var service = new SdkService(cli, settings, new SdkPackageLocks(guard, tools), guard);
+
+        var result = service.Update(["platform-tools"]);
+
+        Assert.False(result.Succeeded);
+        Assert.DoesNotContain(runner.Calls, c => c.ArgLine.Contains("sdk update platform-tools"));
+    }
+
     // --- Packages whose files are in use ---
 
     [Fact]
@@ -369,16 +485,28 @@ public class SdkServiceTests
     {
         var plan = SdkService.PlanInstall(["platforms/android-36", "emulator"]);
 
-        Assert.Equal(4, plan.Count);
-        Assert.Equal("Install 2 packages", plan[0].Label);
-        Assert.Equal("platforms/android-36", plan[1].Label);
-        Assert.True(plan[1].SubStep);
-        Assert.Equal(SdkService.StepVerify, plan[3].Id);
+        Assert.Equal(5, plan.Count);
+        // Stopping adb leads every package operation — it's what stops a delete failing on a locked file.
+        Assert.Equal(SdkService.StepStopAdb, plan[0].Id);
+        Assert.Equal("Install 2 packages", plan[1].Label);
+        Assert.Equal("platforms/android-36", plan[2].Label);
+        Assert.True(plan[2].SubStep);
+        Assert.Equal(SdkService.StepVerify, plan[4].Id);
     }
 
     [Fact]
     public void The_plan_reads_naturally_for_a_single_package()
-        => Assert.Equal("Install 1 package", SdkService.PlanInstall(["emulator"])[0].Label);
+        => Assert.Equal("Install 1 package", SdkService.PlanInstall(["emulator"])[1].Label);
+
+    [Fact]
+    public void Every_plan_opens_by_stopping_adb()
+    {
+        // Including update-all, which has no per-package rows but rewrites platform-tools all the same.
+        Assert.Equal(SdkService.StepStopAdb, SdkService.PlanInstall(["emulator"])[0].Id);
+        Assert.Equal(SdkService.StepStopAdb, SdkService.PlanRemove(["emulator"])[0].Id);
+        Assert.Equal(SdkService.StepStopAdb, SdkService.PlanUpdate(["emulator"])[0].Id);
+        Assert.Equal(SdkService.StepStopAdb, SdkService.PlanUpdateAll()[0].Id);
+    }
 
     [Fact]
     public void Every_planned_step_is_settled_so_no_row_is_left_spinning()

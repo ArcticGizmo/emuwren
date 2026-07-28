@@ -124,13 +124,13 @@ internal static class HeadlessRenderer
         var progress = new OperationProgressViewModel("Installing SDK packages");
         progress.Load(
         [
-            new OperationStep("locate", "Locate the Android CLI"),
+            new OperationStep("adb", "Stop the adb server"),
             new OperationStep("install", "Install 2 packages"),
             new OperationStep("install:0", "platforms/android-36") { SubStep = true },
             new OperationStep("install:1", "system-images/android-36/google_apis/x86_64") { SubStep = true },
             new OperationStep("refresh", "Refresh the package list"),
         ]);
-        progress.Apply(new("locate", OperationStepState.Done));
+        progress.Apply(new("adb", OperationStepState.Done) { Detail = "stopped" });
         progress.Apply(new("install", OperationStepState.Running));
         progress.Apply(new("install:0", OperationStepState.Done));
         progress.Apply(new("install:1", OperationStepState.Running));

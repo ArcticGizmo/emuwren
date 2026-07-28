@@ -1,4 +1,5 @@
 using Emuwren.Core.Cli;
+using Emuwren.Core.Emulator;
 using Emuwren.Core.Operations;
 using Emuwren.Core.Settings;
 
@@ -35,10 +36,17 @@ public sealed record SdkOperationResult(
 /// </remarks>
 /// <param name="locks">Pre-flight for locked files. Optional so a test can leave it out, matching
 /// <see cref="Emuwren.Core.Emulator.AdbService"/>; production always supplies it.</param>
-public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings, SdkPackageLocks? locks = null)
+/// <param name="adbServer">Used to stop the adb server before any package is replaced. Optional on the
+/// same terms as <paramref name="locks"/>.</param>
+public sealed class SdkService(
+    AndroidCliRunner cli,
+    ISettingsStore settings,
+    SdkPackageLocks? locks = null,
+    AdbServerGuard? adbServer = null)
 {
     /// <summary>Step ids the progress checklist reports against.</summary>
     public const string StepList = "sdk:list";
+    public const string StepStopAdb = "sdk:adb";
     public const string StepApply = "sdk:apply";
     public const string StepVerify = "sdk:verify";
 
@@ -62,26 +70,32 @@ public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings, Sd
         return new SdkCatalog(SdkPackageParser.Parse(output.Lines));
     }
 
+    /// <summary>The row every package operation opens with. See <see cref="StopAdbServer"/> for why.</summary>
+    public static OperationStep StopAdbStep() => new(StepStopAdb, "Stop the adb server");
+
     /// <summary>The checklist for installing <paramref name="paths"/>, one sub-row per package.</summary>
     public static IReadOnlyList<OperationStep> PlanInstall(IReadOnlyList<string> paths)
-    {
-        var steps = new List<OperationStep>
-        {
-            new(StepApply, paths.Count == 1 ? "Install 1 package" : $"Install {paths.Count} packages"),
-        };
-        for (var i = 0; i < paths.Count; i++)
-            steps.Add(new OperationStep(SubStepId(i), paths[i]) { SubStep = true });
-        steps.Add(new OperationStep(StepVerify, "Confirm what's installed"));
-        return steps;
-    }
+        => Plan(paths, paths.Count == 1 ? "Install 1 package" : $"Install {paths.Count} packages");
 
     /// <summary>The checklist for removing <paramref name="paths"/>.</summary>
     public static IReadOnlyList<OperationStep> PlanRemove(IReadOnlyList<string> paths)
+        => Plan(paths, paths.Count == 1 ? "Remove 1 package" : $"Remove {paths.Count} packages");
+
+    /// <summary>The checklist for updating <paramref name="paths"/>.</summary>
+    public static IReadOnlyList<OperationStep> PlanUpdate(IReadOnlyList<string> paths)
+        => Plan(paths, paths.Count == 1 ? "Update 1 package" : $"Update {paths.Count} packages");
+
+    /// <summary>The checklist for updating everything installed — one CLI call, so no per-package rows.</summary>
+    public static IReadOnlyList<OperationStep> PlanUpdateAll() =>
+    [
+        StopAdbStep(),
+        new(StepApply, "Update installed packages"),
+        new(StepVerify, "Confirm what's installed"),
+    ];
+
+    static IReadOnlyList<OperationStep> Plan(IReadOnlyList<string> paths, string applyLabel)
     {
-        var steps = new List<OperationStep>
-        {
-            new(StepApply, paths.Count == 1 ? "Remove 1 package" : $"Remove {paths.Count} packages"),
-        };
+        var steps = new List<OperationStep> { StopAdbStep(), new(StepApply, applyLabel) };
         for (var i = 0; i < paths.Count; i++)
             steps.Add(new OperationStep(SubStepId(i), paths[i]) { SubStep = true });
         steps.Add(new OperationStep(StepVerify, "Confirm what's installed"));
@@ -118,6 +132,7 @@ public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings, Sd
         if (paths is { Count: > 0 })
             return Apply(paths, install: true, progress, cancellationToken, verb: "update");
 
+        StopAdbServer(progress, cancellationToken);
         Report(progress, StepApply, OperationStepState.Running);
 
         // "Update everything" rewrites platform-tools among others, so the whole SDK is the target here.
@@ -153,6 +168,8 @@ public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings, Sd
         string? verb = null)
     {
         var failed = new Dictionary<string, string>();
+
+        StopAdbServer(progress, cancellationToken);
         Report(progress, StepApply, OperationStepState.Running);
 
         for (var i = 0; i < paths.Count; i++)
@@ -221,6 +238,56 @@ public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings, Sd
             failed.Count == 0 ? null : $"{failed.Count} not confirmed");
 
         return Summarise(paths, install, failed, verb);
+    }
+
+    /// <summary>
+    /// Stop the adb server before any package is replaced.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Done unconditionally rather than only when something is demonstrably blocked. adb is started
+    /// implicitly by almost any adb command, so it reappears between a check and the delete that follows
+    /// it, and the failure that produces is a Java stack trace in a crash report rather than anything the
+    /// user can act on. Stopping first is cheap — the next adb command starts a new server.
+    /// </para>
+    /// <para>
+    /// <b>Best effort by design.</b> A server that won't die is a warning, not a reason to abandon the
+    /// operation: most packages have nothing to do with <c>platform-tools</c> and will install perfectly
+    /// well regardless. The per-package check in <see cref="Apply"/> is what still refuses the ones that
+    /// genuinely can't be replaced, so carrying on here can't reintroduce the crash.
+    /// </para>
+    /// </remarks>
+    void StopAdbServer(IProgress<OperationStepProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (adbServer is null)
+        {
+            Report(progress, StepStopAdb, OperationStepState.Done, "not checked");
+            return;
+        }
+
+        Report(progress, StepStopAdb, OperationStepState.Running);
+        try
+        {
+            // Status comes from the process list, so asking is not itself a way to start one.
+            if (!adbServer.Status().Running)
+            {
+                Report(progress, StepStopAdb, OperationStepState.Done, "wasn't running");
+                return;
+            }
+
+            var result = adbServer.Stop(line => Stream(progress, StepStopAdb, line), cancellationToken);
+            Report(progress, StepStopAdb,
+                result.Stopped ? OperationStepState.Done : OperationStepState.Warning,
+                result.Stopped ? (result.Forced ? "terminated" : "stopped") : result.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Report(progress, StepStopAdb, OperationStepState.Warning, ex.Message);
+        }
     }
 
     /// <summary>

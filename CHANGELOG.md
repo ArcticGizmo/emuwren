@@ -21,6 +21,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Every row shows its full package id, which is what search matches and what you'd type. Ids written the
   old `sdkmanager` way — `system-images;android-36;google_apis;x86_64` — find the package too, so a path
   pasted from an existing script doesn't come back empty.
+- **The SDK page opens on the last list it read**, then refreshes behind it. Reading the whole repository
+  index takes seconds, and the page used to spend them empty. It says how old the list is, and if the
+  refresh fails you keep the old one rather than losing the page.
+- **Every package operation stops the adb server first.** adb is started implicitly by almost any adb
+  command, and it holds `platform-tools` open. A server that won't stop is a warning, not a dead end.
 - **Packages in use are refused before the CLI sees them.** Replacing a package deletes its folder first,
   and Windows won't delete a running executable — so updating `platform-tools` with adb up made the Android
   CLI throw and write a crash report saying nothing useful. Emuwren checks first and names the process.
