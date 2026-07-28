@@ -10,6 +10,8 @@ using CommunityToolkit.Mvvm.Input;
 using Emuwren.Core.Cli;
 using Emuwren.Core.Emulator;
 using Emuwren.Core.Operations;
+// DiskFootprint only measures a directory — it performs no teardown, and nothing here may.
+using Emuwren.Core.Teardown;
 
 namespace Emuwren.App.ViewModels;
 
@@ -203,6 +205,11 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         DeviceProperties.Clear();
         ScreenshotPath = "";
 
+        // A pending "delete this?" belongs to the row it was opened on. Left up, it would sit there
+        // describing the old device while the button deleted the new one.
+        IsConfirmingDelete = false;
+        _pendingDelete = null;
+
         LoadHardware(value);
         OnPropertyChanged(nameof(CanEditHardware));
     }
@@ -356,11 +363,67 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         await Do($"Stopped {avd.Name}.", () => _services.Emulators.Stop(avd.Name));
     }
 
+    // --- Delete ---
+
+    [ObservableProperty] private bool _isConfirmingDelete;
+
+    /// <summary>What's about to be destroyed, named and measured. Read once when the prompt opens.</summary>
+    [ObservableProperty] private string _deleteDetail = "";
+
+    /// <summary>
+    /// The AVD the open confirmation refers to, captured rather than re-read from <see cref="Selected"/>.
+    /// Selection changes close the prompt, but the name is pinned here so the delete can only ever hit the
+    /// device the user was actually looking at when they agreed to it.
+    /// </summary>
+    string? _pendingDelete;
+
+    /// <summary>
+    /// Ask before deleting. An AVD's directory holds its disk images <i>and its user data</i> — installed
+    /// apps, accounts, whatever was on the device — and none of it is recoverable. Every other destructive
+    /// action in Emuwren is confirmed; this one used to go through on a single click.
+    /// </summary>
     [RelayCommand]
     private async Task RemoveAsync()
     {
-        if (Selected is not { } avd) return;
-        await Do($"Deleted {avd.Name}.", () => _services.Emulators.Remove(avd.Name));
+        if (Selected is not { } avd || IsBusy) return;
+
+        if (avd.IsRunning)
+        {
+            // The service refuses this too, but saying so here beats a greyed-out button with no reason.
+            Fail($"Stop “{avd.Name}” before deleting it.");
+            return;
+        }
+
+        Message = "";
+        // Measuring walks the directory, so it goes off the UI thread like every other disk read.
+        var footprint = await AppServices.RunAsync(() => DiskFootprint.Measure(avd.Avd.Directory));
+
+        DeleteDetail = footprint is not null
+            ? $"{avd.Avd.Directory} ({footprint.SizeText})"
+            : avd.Avd.Directory;
+
+        // Measuring is asynchronous, so the row could have changed under us while it ran.
+        if (Selected != avd) return;
+
+        _pendingDelete = avd.Name;
+        IsConfirmingDelete = true;
+    }
+
+    [RelayCommand]
+    private void CancelDelete()
+    {
+        IsConfirmingDelete = false;
+        _pendingDelete = null;
+    }
+
+    [RelayCommand]
+    private async Task ConfirmDeleteAsync()
+    {
+        if (_pendingDelete is not { Length: > 0 } name) return;
+
+        IsConfirmingDelete = false;
+        _pendingDelete = null;
+        await Do($"Deleted {name}.", () => _services.Emulators.Remove(name));
     }
 
     [RelayCommand]

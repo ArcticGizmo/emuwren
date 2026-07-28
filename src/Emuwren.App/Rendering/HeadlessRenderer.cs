@@ -71,6 +71,19 @@ internal static class HeadlessRenderer
                     {
                         CaptureTab(vm, 1, Path.Combine(outDir, "main_emulators_run.png"));
                         CaptureTab(vm, 2, Path.Combine(outDir, "main_emulators_debug.png"));
+
+                        // The delete confirmation, posed rather than triggered. Invoking the command
+                        // would be harmless (it only measures) but the rule stands: the renderer sets
+                        // view-model state, it never runs an operation to make a page look interesting.
+                        tabbed.Selected ??= tabbed.Avds[0];
+                        if (tabbed.Selected is { } target)
+                        {
+                            var footprint = Core.Teardown.DiskFootprint.Measure(target.Avd.Directory);
+                            tabbed.DeleteDetail = footprint?.Describe ?? target.Avd.Directory;
+                            tabbed.IsConfirmingDelete = true;
+                            CaptureTab(vm, 1, Path.Combine(outDir, "main_emulators_delete.png"));
+                            tabbed.IsConfirmingDelete = false;
+                        }
                     }
 
                     // A second SDK frame showing system images: the one category the per-API split exists

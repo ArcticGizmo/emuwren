@@ -202,12 +202,36 @@
                                         <Button Classes="danger" Content="Wipe data"
                                                 Command="{Binding WipeDataCommand}"
                                                 IsEnabled="{Binding !Selected.IsRunning}" />
-                                        <Button Classes="danger" Content="Delete device"
+                                        <Button Classes="danger" Content="Delete device…"
                                                 Command="{Binding RemoveCommand}"
                                                 IsEnabled="{Binding !Selected.IsRunning}" />
                                     </StackPanel>
                                     <TextBlock Classes="help"
-                                               Text="Screenshots are saved under ./captures. Wiping launches the device with its user data cleared." />
+                                               Text="Screenshots are saved under ./captures. Wiping launches the device with its user data cleared. Deleting needs the device stopped." />
+
+                                    <!-- Deleting an AVD takes its disk images and user data with it, and
+                                         none of that comes back. Confirmed, like every other destructive
+                                         action here, and it says how much is about to go. -->
+                                    <Border IsVisible="{Binding IsConfirmingDelete}"
+                                            Background="#1AF87171" CornerRadius="8" Padding="14,12"
+                                            BorderBrush="{StaticResource DangerBrush}" BorderThickness="1">
+                                        <StackPanel Spacing="10">
+                                            <TextBlock Classes="field" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap"
+                                                       Text="{Binding Selected.Name, StringFormat='Delete “{0}” for good?'}" />
+                                            <TextBlock Classes="help" TextWrapping="Wrap"
+                                                       Text="Its disk images and everything on the device — installed apps, accounts, files — go with it. This can't be undone." />
+                                            <SelectableTextBlock Text="{Binding DeleteDetail}" Classes="mono"
+                                                                 FontSize="11" TextWrapping="Wrap"
+                                                                 Foreground="{StaticResource MutedBrush}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                                <Button Classes="danger" Content="Delete it"
+                                                        Command="{Binding ConfirmDeleteCommand}" />
+                                                <Button Classes="secondary" Content="Cancel"
+                                                        Command="{Binding CancelDeleteCommand}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </StackPanel>
                         </TabItem>

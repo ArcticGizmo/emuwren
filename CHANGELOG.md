@@ -32,7 +32,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Output and errors are selectable**, so a failure can be copied out rather than retyped.
 - **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD,
   written straight into its `config.ini` — every key Emuwren doesn't own is left exactly as it was.
-- **Start, cold boot, stop, wipe, and screenshot** your virtual devices.
+- **Start, cold boot, stop, wipe, screenshot and delete** your virtual devices. Deleting asks first and
+  says which folder is about to go and how big it is — an AVD's disk images and user data don't come back.
 - **Creating an AVD shows its progress**, with the command echoed above the CLI's own output — including
   the system-image download it starts. `emulator create` takes a profile and nothing else, so it picks the
   image for you; the checklist reports which one it chose once the device is on disk.
