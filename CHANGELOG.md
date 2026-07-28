@@ -16,7 +16,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   everyone" to set it machine-wide and Windows will ask. Both PATH edits show you the full before and
   after first.
 - **A real SDK manager.** All ~600 packages, grouped by category and API level, searchable, with
-  multi-select install and remove and live download progress.
+  multi-select install and remove and live download progress. `platform-tools` and `emulator` lead the
+  list and are tagged *essential* — nothing else works without them, and neither is findable among 604 rows.
 - **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD,
   written straight into its `config.ini` — every key Emuwren doesn't own is left exactly as it was.
 - **Start, cold boot, stop, wipe, and screenshot** your virtual devices.

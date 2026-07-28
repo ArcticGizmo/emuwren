@@ -68,6 +68,22 @@ public sealed record SdkPackage(
     /// <summary>A system image's ABI: <c>x86_64</c>, <c>arm64-v8a</c>. Null for everything else.</summary>
     public string? Abi { get; init; }
 
+    /// <summary>
+    /// The packages nothing else in Emuwren works without: <c>platform-tools</c>, which is where
+    /// <c>adb</c> comes from, and <c>emulator</c>, which is the thing that runs an AVD.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately short. A platform and a system image are needed to run <i>a particular</i> device, but
+    /// which ones depends on what you're building — whereas these two are needed whatever you're doing, and
+    /// neither is obvious from a catalogue of six hundred rows. Marking more than that would dilute it to
+    /// the point of meaning "probably useful", which the list can't act on.
+    /// </remarks>
+    public static readonly IReadOnlySet<string> EssentialPaths =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "platform-tools", "emulator" };
+
+    /// <summary>One of the two packages every setup needs — see <see cref="EssentialPaths"/>.</summary>
+    public bool IsEssential => EssentialPaths.Contains(Path);
+
     /// <summary>A newer version is on offer.</summary>
     public bool HasUpdate => AvailableVersion is { Length: > 0 };
 

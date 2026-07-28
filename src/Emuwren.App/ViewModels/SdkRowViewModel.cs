@@ -45,6 +45,12 @@ public sealed partial class SdkPackageRowViewModel(SdkPackage package) : SdkList
 
     public bool HasVariant => Variant is { Length: > 0 };
 
+    /// <summary>
+    /// Badge the two packages every setup needs, so they read as a recommendation rather than as two more
+    /// rows among six hundred. They're sorted to the top of the list as well — the tag is what says why.
+    /// </summary>
+    public bool IsEssential => Package.IsEssential;
+
     /// <summary>A short status word: what state this package is in.</summary>
     public string Status => HasUpdate ? "update" : Installed ? "installed" : "";
 

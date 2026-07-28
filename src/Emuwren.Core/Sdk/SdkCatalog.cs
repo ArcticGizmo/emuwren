@@ -165,14 +165,19 @@ public sealed class SdkCatalog(IReadOnlyList<SdkPackage> packages)
     /// Display order for categories: the ones a user reaches for first, then the rest alphabetically.
     /// Alphabetical alone would open the list on <c>add-ons</c> — 24 packages for Android 3 to 24 that
     /// almost nobody wants — and bury <c>platforms</c> in the middle.
+    ///
+    /// <c>platform-tools</c> and <c>emulator</c> lead, ahead of <c>platforms</c>: they're the two packages
+    /// nothing works without (see <see cref="SdkPackage.EssentialPaths"/>), they're one row each, and a
+    /// user who has just installed the CLI needs them before anything below. Buried at ranks three and
+    /// four they sat under 311 system images, which is a strange place to keep the thing that provides adb.
     /// </summary>
     static int CategoryRank(string category) => category.ToLowerInvariant() switch
     {
-        "platforms" => 0,
-        "system-images" => 1,
-        "build-tools" => 2,
-        "platform-tools" => 3,
-        "emulator" => 4,
+        "platform-tools" => 0,
+        "emulator" => 1,
+        "platforms" => 2,
+        "system-images" => 3,
+        "build-tools" => 4,
         "cmdline-tools" => 5,
         "sources" => 6,
         "ndk" => 7,

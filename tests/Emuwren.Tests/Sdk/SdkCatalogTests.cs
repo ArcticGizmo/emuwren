@@ -74,6 +74,40 @@ public class SdkCatalogTests
         Assert.Equal("platforms", catalog.Find()[0].Category);
     }
 
+    [Fact]
+    public void The_two_essential_packages_lead_the_whole_list()
+    {
+        // platform-tools provides adb and emulator runs the AVDs, so someone who has just installed the
+        // CLI needs both before anything else. Ranked below platforms they sat under 311 system images.
+        var catalog = Catalog(
+            P("system-images/android-36/google_apis/x86_64"), P("platforms/android-36"),
+            P("build-tools/35.0.0"), P("emulator"), P("platform-tools"));
+
+        Assert.Equal(["platform-tools", "emulator"], catalog.Find().Take(2).Select(p => p.Path).ToArray());
+        Assert.Equal(
+            ["platform-tools", "emulator", "platforms", "system-images", "build-tools"],
+            catalog.Categories);
+    }
+
+    [Fact]
+    public void They_still_lead_in_a_real_catalogue()
+    {
+        // The synthetic case above has five packages; the real one has ~600 and every category present.
+        var found = RealCatalog().Find();
+
+        Assert.Equal(["platform-tools", "emulator"], found.Take(2).Select(p => p.Path).ToArray());
+    }
+
+    [Fact]
+    public void Only_platform_tools_and_the_emulator_are_essential()
+    {
+        // The tag has to stay scarce to mean anything — a platform and a system image are needed for a
+        // particular device, but which ones depends on what's being built.
+        var essential = RealCatalog().Find().Where(p => p.IsEssential).Select(p => p.Path).ToArray();
+
+        Assert.Equal(["platform-tools", "emulator"], essential);
+    }
+
     // --- Filtering ---
 
     [Fact]
@@ -313,14 +347,25 @@ public class SdkCatalogTests
     }
 
     [Fact]
-    public void The_real_catalogue_opens_on_platforms_as_a_single_unsplit_section()
+    public void The_real_catalogue_opens_on_the_two_essentials_then_platforms()
     {
         var groups = RealCatalog().Grouped();
 
-        Assert.Equal("platforms", groups[0].Category);
+        // One row each, so they cost nothing at the top and are the first thing a fresh setup needs.
+        Assert.Equal(["platform-tools", "emulator"], groups.Take(2).Select(g => g.Category).ToArray());
+        Assert.All(groups.Take(2), g => Assert.Single(g.Packages));
+
+        Assert.Equal("platforms", groups[2].Category);
+    }
+
+    [Fact]
+    public void The_real_catalogues_platforms_are_a_single_unsplit_section()
+    {
+        var platforms = Assert.Single(RealCatalog().Grouped(), g => g.Category == "platforms");
+
         // One package per API level, so no per-API split — the row's own name carries the level.
-        Assert.Null(groups[0].ApiLabel);
-        Assert.Equal("platforms", groups[0].Title);
+        Assert.Null(platforms.ApiLabel);
+        Assert.Equal("platforms", platforms.Title);
     }
 
     [Fact]
