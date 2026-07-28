@@ -18,7 +18,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A real SDK manager.** All ~600 packages, grouped by category and API level, searchable, with
   multi-select install and remove and live download progress. `platform-tools` and `emulator` lead the
   list and are tagged *essential* — nothing else works without them, and neither is findable among 604 rows.
-  Every row shows its full package id, which is what search matches and what you'd type.
+  Every row shows its full package id, which is what search matches and what you'd type. Ids written the
+  old `sdkmanager` way — `system-images;android-36;google_apis;x86_64` — find the package too, so a path
+  pasted from an existing script doesn't come back empty.
 - **Packages in use are refused before the CLI sees them.** Replacing a package deletes its folder first,
   and Windows won't delete a running executable — so updating `platform-tools` with adb up made the Android
   CLI throw and write a crash report saying nothing useful. Emuwren checks first and names the process.

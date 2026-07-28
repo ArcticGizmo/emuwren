@@ -157,7 +157,30 @@ public sealed class SdkCatalog(IReadOnlyList<SdkPackage> packages)
 
     readonly Dictionary<string, bool> _splitByApi = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The separator the older <c>sdkmanager</c> wrote package ids with —
+    /// <c>system-images;android-36;google_apis;x86_64</c> — where the Android CLI writes <c>/</c>.
+    /// </summary>
+    public const char LegacySeparator = ';';
+
+    /// <summary>
+    /// Does <paramref name="term"/> appear in the package's path or description?
+    /// </summary>
+    /// <remarks>
+    /// An id written with the old <c>;</c> separator matches the new <c>/</c> one, so an id pasted from an
+    /// existing script, a CI config, or the CLI's own download output — which still prints semicolons —
+    /// finds the package instead of nothing. Both spellings are tried rather than the term being rewritten
+    /// outright, so a literal <c>;</c> in a description still matches itself.
+    /// </remarks>
     static bool Matches(SdkPackage package, string term)
+    {
+        if (Contains(package, term)) return true;
+
+        // Only worth a second pass when the term actually uses the old separator.
+        return term.Contains(LegacySeparator) && Contains(package, term.Replace(LegacySeparator, '/'));
+    }
+
+    static bool Contains(SdkPackage package, string term)
         => package.Path.Contains(term, StringComparison.OrdinalIgnoreCase)
         || package.Description.Contains(term, StringComparison.OrdinalIgnoreCase);
 

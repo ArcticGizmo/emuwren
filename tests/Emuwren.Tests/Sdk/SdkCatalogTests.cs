@@ -174,6 +174,39 @@ public class SdkCatalogTests
     }
 
     [Fact]
+    public void An_id_written_with_the_old_semicolons_finds_the_package()
+    {
+        // sdkmanager wrote "system-images;android-36;google_apis;x86_64". Anyone migrating has those ids
+        // in scripts and CI configs — and the CLI's own download output still prints them that way.
+        var catalog = Catalog(
+            P("system-images/android-36/google_apis/x86_64"),
+            P("platforms/android-36"));
+
+        Assert.Single(catalog.Find("system-images;android-36;google_apis;x86_64"));
+        Assert.Single(catalog.Find("android-36;google_apis"));      // a fragment works too
+        Assert.Equal(2, catalog.Find("android-36").Count);          // and the new spelling is untouched
+    }
+
+    [Fact]
+    public void The_old_and_new_separators_find_exactly_the_same_thing()
+    {
+        var catalog = RealCatalog();
+
+        Assert.Equal(
+            catalog.Find("system-images/android-36/google_apis").Select(p => p.Path),
+            catalog.Find("system-images;android-36;google_apis").Select(p => p.Path));
+    }
+
+    [Fact]
+    public void A_semicolon_that_isnt_a_separator_still_matches_itself()
+    {
+        // Both spellings are tried rather than the term being rewritten, so a literal ";" isn't lost.
+        var catalog = Catalog(P("build-tools/35.0.0", description: "Build-Tools; the compiler suite"));
+
+        Assert.Single(catalog.Find("Tools;"));
+    }
+
+    [Fact]
     public void Search_is_case_insensitive_and_ignores_stray_spacing()
     {
         var catalog = Catalog(P("platforms/android-36", description: "Android SDK Platform 36"));
