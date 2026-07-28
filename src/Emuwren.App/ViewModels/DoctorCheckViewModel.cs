@@ -15,6 +15,11 @@ public sealed partial class DoctorCheckViewModel(DoctorCheck check) : ViewModelB
     public string Detail => Check.Detail;
     public CheckFix Fix => Check.Fix;
 
+    /// <summary>The path this check is about, shown monospaced on its own line under the sentence.</summary>
+    public string? Path => Check.Path;
+
+    public bool HasPath => Check.HasPath;
+
     /// <summary>True while this row's fix is running — disables the button and shows the busy label.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FixLabel), nameof(CanFix))]

@@ -24,16 +24,27 @@
                     <ItemsControl ItemsSource="{Binding Checks}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:DoctorCheckViewModel">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,7">
-                                    <TextBlock Grid.Column="0" Text="{Binding Glyph}"
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto"
+                                      ColumnSpacing="12" Margin="0,7">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Glyph}"
                                                Foreground="{Binding StateBrush}"
                                                FontSize="13" FontWeight="Bold" Width="14"
                                                VerticalAlignment="Top" Margin="0,1,0,0" />
-                                    <StackPanel Grid.Column="1" Spacing="2">
+                                    <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
                                         <TextBlock Text="{Binding Title}" Classes="field" FontWeight="SemiBold" />
                                         <TextBlock Text="{Binding Detail}" Classes="help" />
                                     </StackPanel>
-                                    <Button Grid.Column="2" VerticalAlignment="Top"
+
+                                    <!-- The path gets its own line, and the full width of the row rather
+                                         than the column the button leaves over: these run past a hundred
+                                         characters, and squeezed inline they wrap into shreds. -->
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                                               Text="{Binding Path}" Classes="mono" FontSize="11"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextWrapping="Wrap" Margin="0,3,0,0"
+                                               IsVisible="{Binding HasPath}" />
+
+                                    <Button Grid.Row="0" Grid.Column="2" VerticalAlignment="Top"
                                             Classes="secondary"
                                             Classes.danger="{Binding FixIsUndo}"
                                             Content="{Binding FixLabel}"

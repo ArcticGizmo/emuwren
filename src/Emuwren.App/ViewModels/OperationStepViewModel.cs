@@ -14,8 +14,10 @@ namespace Emuwren.App.ViewModels;
 public partial class OperationStepViewModel : ViewModelBase
 {
     /// <summary>Live-output view keeps only the last few lines — the tail is where the action is, and a
-    /// bounded line count means the newest output is always on screen without scrolling.</summary>
-    const int MaxOutputLines = 6;
+    /// bounded line count means the newest output is always on screen without scrolling. Twelve rather
+    /// than a handful because winget prints the package's licence and agreement block through here, and
+    /// six lines of it reads as a fragment.</summary>
+    const int MaxOutputLines = 12;
 
     public OperationStepViewModel(string id, string label, bool subStep = false)
     {
@@ -60,11 +62,29 @@ public partial class OperationStepViewModel : ViewModelBase
     public bool ShowOutput => HasOutput && State is OperationStepState.Running
         or OperationStepState.Warning or OperationStepState.Error;
 
-    /// <summary>Append one streamed line, keeping only the last <see cref="MaxOutputLines"/>.</summary>
+    /// <summary>
+    /// Append one streamed line, keeping only the last <see cref="MaxOutputLines"/>.
+    /// </summary>
+    /// <remarks>
+    /// The runner splits on <c>\n</c> only, but winget repaints its download progress with bare carriage
+    /// returns — so a whole progress animation arrives as one line holding every frame it ever drew. Only
+    /// the last frame is worth showing; without this the box either stays empty for the length of the
+    /// download and then shows one unreadably long line, or (once wrapped) balloons to fill the window.
+    /// </remarks>
     public void AppendOutput(string line)
     {
-        var lines = (LiveOutput ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Append(line);
+        var latest = LastFrame(line);
+        if (latest.Length == 0) return;
+
+        var lines = (LiveOutput ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Append(latest);
         LiveOutput = string.Join('\n', lines.TakeLast(MaxOutputLines));
+    }
+
+    /// <summary>The text after the last carriage return — what the line would actually read on a console.</summary>
+    static string LastFrame(string line)
+    {
+        var frame = line.LastIndexOf('\r') is var at && at >= 0 ? line[(at + 1)..] : line;
+        return frame.TrimEnd();
     }
 
     public bool HasDetail => !string.IsNullOrWhiteSpace(Detail);

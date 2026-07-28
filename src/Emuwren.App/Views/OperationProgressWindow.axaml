@@ -3,7 +3,7 @@
         xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
         x:Class="Emuwren.App.Views.OperationProgressWindow"
         x:DataType="vm:OperationProgressViewModel"
-        Width="560" MinHeight="240" SizeToContent="Height" MaxHeight="760"
+        Width="840" MinHeight="240" SizeToContent="Height" MaxHeight="760"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource FormBgBrush}"
@@ -30,7 +30,7 @@
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Foreground="{Binding IndicatorBrush}"
                                                IsVisible="{Binding ShowStaticIndicator}" />
-                                    <Ellipse Width="14" Height="14" StrokeThickness="2"
+                                    <Ellipse Classes="spinner" Width="14" Height="14" StrokeThickness="2"
                                              Stroke="{DynamicResource AccentBrush}"
                                              StrokeDashArray="3,2"
                                              IsVisible="{Binding IsRunning}" />
@@ -46,12 +46,14 @@
                                 </StackPanel>
                             </Grid>
 
-                            <!-- Live output tail, only while it matters (running, or it didn't succeed). -->
+                            <!-- Live output tail, only while it matters (running, or it didn't succeed).
+                                 Wrapped: winget prints the package's licence and agreement text here, and
+                                 at 80-plus columns a non-wrapping block simply cuts it off mid-sentence. -->
                             <Border IsVisible="{Binding ShowOutput}" Margin="26,2,0,4"
                                     Background="#12000000" CornerRadius="6" Padding="10,8"
                                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                                 <TextBlock Text="{Binding LiveOutput}" Classes="mono" FontSize="11"
-                                           Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" />
+                                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
                             </Border>
                         </StackPanel>
                     </DataTemplate>

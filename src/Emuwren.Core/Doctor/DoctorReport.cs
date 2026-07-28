@@ -33,11 +33,22 @@ public enum CheckFix
 /// <param name="Id">Stable key, so the UI can find a specific row.</param>
 /// <param name="Title">Short label, e.g. "Android CLI".</param>
 /// <param name="State">Ok / Warning / Problem.</param>
-/// <param name="Detail">One sentence the user reads. Concrete — a version, a path, a reason.</param>
+/// <param name="Detail">One sentence the user reads. Concrete — a version, a reason.</param>
 /// <param name="Fix">What Emuwren offers to do about it.</param>
-public sealed record DoctorCheck(string Id, string Title, CheckState State, string Detail, CheckFix Fix = CheckFix.None)
+/// <param name="Path">The filesystem path this check is about, if it has one. Kept out of
+/// <paramref name="Detail"/> and rendered on its own line: these run to sixty-odd characters, and inlined
+/// they push the sentence around them onto a second line and are hard to pick out or copy.</param>
+public sealed record DoctorCheck(
+    string Id,
+    string Title,
+    CheckState State,
+    string Detail,
+    CheckFix Fix = CheckFix.None,
+    string? Path = null)
 {
     public bool HasFix => Fix != CheckFix.None;
+
+    public bool HasPath => !string.IsNullOrWhiteSpace(Path);
 }
 
 /// <summary>Every check, plus the raw data the fixes need.</summary>
@@ -97,10 +108,8 @@ public sealed class DoctorService(AndroidCliService cli, EnvironmentService envi
     static DoctorCheck CliInstalled(AndroidCliLocation location, AndroidCliInfo info)
         => location.Found
             ? new DoctorCheck(CliInstalledId, "Android CLI", CheckState.Ok,
-                info.Version is { Length: > 0 } v
-                    ? $"v{v} — {location.ExecutablePath}"
-                    : $"Found at {location.ExecutablePath}",
-                CheckFix.UpdateCli)
+                info.Version is { Length: > 0 } v ? $"v{v}, installed at" : "Installed at",
+                CheckFix.UpdateCli, location.ExecutablePath)
             : new DoctorCheck(CliInstalledId, "Android CLI", CheckState.Problem,
                 "Not installed. Emuwren can install it for you — nothing here needs admin rights.",
                 CheckFix.InstallCli);
@@ -118,12 +127,11 @@ public sealed class DoctorService(AndroidCliService cli, EnvironmentService envi
     {
         if (env.AndroidHome is not { Length: > 0 })
         {
-            var suggestion = info.SdkPath is { Length: > 0 } sdk
-                ? $" The CLI is using {sdk}."
-                : "";
+            var suggestion = info.SdkPath is { Length: > 0 } sdk ? sdk : null;
             return new DoctorCheck(AndroidHomeId, "ANDROID_HOME", CheckState.Problem,
-                "Not set. Most Android tooling reads this to find the SDK." + suggestion,
-                CheckFix.SetAndroidHome);
+                "Not set. Most Android tooling reads this to find the SDK."
+                + (suggestion is null ? "" : " The CLI is already using:"),
+                CheckFix.SetAndroidHome, suggestion);
         }
 
         // A machine-wide value can't be edited without elevation, so say where it came from — otherwise
@@ -134,16 +142,16 @@ public sealed class DoctorService(AndroidCliService cli, EnvironmentService envi
 
         if (!env.AndroidHomeExists)
             return new DoctorCheck(AndroidHomeId, "ANDROID_HOME", CheckState.Problem,
-                $"Set to “{env.AndroidHome}”, which doesn't exist{scope}.", CheckFix.SetAndroidHome);
+                $"Set, but that folder doesn't exist{scope}:", CheckFix.SetAndroidHome, env.AndroidHome);
 
         if (!env.AndroidHomeLooksLikeSdk)
             return new DoctorCheck(AndroidHomeId, "ANDROID_HOME", CheckState.Warning,
-                $"“{env.AndroidHome}” exists but doesn't look like an SDK — no platforms, platform-tools, or licences in it{scope}.",
-                CheckFix.SetAndroidHome);
+                $"That folder exists but doesn't look like an SDK — no platforms, platform-tools, or licences in it{scope}:",
+                CheckFix.SetAndroidHome, env.AndroidHome);
 
         return new DoctorCheck(AndroidHomeId, "ANDROID_HOME", CheckState.Ok,
-            env.AndroidHome + (env.AndroidHomeIsMachineWide ? " — set for the whole machine" : ""),
-            CheckFix.SetAndroidHome);
+            env.AndroidHomeIsMachineWide ? "Set for the whole machine, to:" : "Set to:",
+            CheckFix.SetAndroidHome, env.AndroidHome);
     }
 
     static DoctorCheck PlatformTools(EnvironmentReport env)
@@ -178,13 +186,14 @@ public sealed class DoctorService(AndroidCliService cli, EnvironmentService envi
 
         var adb = Path.Combine(home, "platform-tools", "adb.exe");
         return probe.FileExists(adb)
-            ? new DoctorCheck(AdbId, "adb", CheckState.Ok, adb)
+            ? new DoctorCheck(AdbId, "adb", CheckState.Ok, "Present at:", CheckFix.None, adb)
             : new DoctorCheck(AdbId, "adb", CheckState.Problem,
                 "The platform-tools package isn't installed, so Emuwren can't talk to devices or emulators. Install it from the SDK page.");
     }
 
     static DoctorCheck LegacyRoot(EnvironmentReport env)
         => new(LegacyRootId, "ANDROID_SDK_ROOT", CheckState.Warning,
-            $"Also set, to “{env.LegacySdkRoot}”, which disagrees with ANDROID_HOME. " +
-            "It's deprecated and tools differ on which wins — consider clearing it. Emuwren leaves it alone.");
+            "Also set, and it disagrees with ANDROID_HOME. It's deprecated and tools differ on which " +
+            "wins — consider clearing it. Emuwren leaves it alone. It points at:",
+            CheckFix.None, env.LegacySdkRoot);
 }

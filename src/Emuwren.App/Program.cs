@@ -71,6 +71,8 @@ internal static class Program
             };
             Console.WriteLine($"{mark} {check.Title}");
             Console.WriteLine($"       {check.Detail}");
+            if (check.Path is { Length: > 0 } path)
+                Console.WriteLine($"       {path}");
         }
 
         Console.WriteLine();
