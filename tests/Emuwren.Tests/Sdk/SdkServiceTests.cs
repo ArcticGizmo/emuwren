@@ -314,13 +314,13 @@ public class SdkServiceTests
     [Fact]
     public void The_adb_step_settles_as_done_when_the_server_was_not_running()
     {
-        var reported = new List<OperationStepProgress>();
+        var progress = new RecordingProgress<OperationStepProgress>();
         var (service, _) = Build(Listing(["emulator"], []),
             adbServer: Guard(new FakeProcessInspector(), new RecordingProcessRunner()));
 
-        service.Install(["emulator"], new Progress<OperationStepProgress>(reported.Add));
+        service.Install(["emulator"], progress);
 
-        var last = reported.Last(r => r.StepId == SdkService.StepStopAdb && r.Output is null);
+        var last = progress.Reports.Last(r => r.StepId == SdkService.StepStopAdb && r.Output is null);
         Assert.Equal(OperationStepState.Done, last.State);
         Assert.Equal("wasn't running", last.Detail);
     }
@@ -342,13 +342,13 @@ public class SdkServiceTests
         var cli = new AndroidCliRunner(runner, new AndroidCliLocator(probe), settings, Context);
         var service = new SdkService(cli, settings, null, Guard(processes, runner));
 
-        var reported = new List<OperationStepProgress>();
-        var result = service.Install(["platforms/android-36"], new Progress<OperationStepProgress>(reported.Add));
+        var progress = new RecordingProgress<OperationStepProgress>();
+        var result = service.Install(["platforms/android-36"], progress);
 
         Assert.True(result.Succeeded);
         Assert.Contains(runner.Calls, c => c.ArgLine == "sdk install platforms/android-36");
 
-        var last = reported.Last(r => r.StepId == SdkService.StepStopAdb && r.Output is null);
+        var last = progress.Reports.Last(r => r.StepId == SdkService.StepStopAdb && r.Output is null);
         Assert.Equal(OperationStepState.Warning, last.State);
     }
 
@@ -513,11 +513,11 @@ public class SdkServiceTests
     {
         var paths = new[] { "platforms/android-36", "emulator" };
         var (service, _) = Build(Listing(paths, []));
-        var reported = new List<OperationStepProgress>();
+        var progress = new RecordingProgress<OperationStepProgress>();
 
-        service.Install(paths, new Progress<OperationStepProgress>(reported.Add));
+        service.Install(paths, progress);
 
-        var settled = reported
+        var settled = progress.Reports
             .Where(r => r.Output is null && r.State != OperationStepState.Running)
             .Select(r => r.StepId)
             .ToHashSet();
@@ -540,10 +540,10 @@ public class SdkServiceTests
         var service = new SdkService(
             new AndroidCliRunner(process, new AndroidCliLocator(probe), settings, Context), settings);
 
-        var reported = new List<OperationStepProgress>();
-        service.Install(["emulator"], new Progress<OperationStepProgress>(reported.Add));
+        var progress = new RecordingProgress<OperationStepProgress>();
+        service.Install(["emulator"], progress);
 
-        var streamed = reported.Where(r => r.Output is not null).Select(r => r.Output!).ToArray();
+        var streamed = progress.Reports.Where(r => r.Output is not null).Select(r => r.Output!).ToArray();
         Assert.Contains("Downloading…", streamed);
         Assert.Contains("Unzipping…", streamed);
     }

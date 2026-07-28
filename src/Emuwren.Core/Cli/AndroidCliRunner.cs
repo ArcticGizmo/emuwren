@@ -69,6 +69,29 @@ public sealed class AndroidCliRunner(
     }
 
     /// <summary>
+    /// The call as it would be typed, e.g. <c>android emulator create medium_phone</c>.
+    /// </summary>
+    /// <remarks>
+    /// For echoing into a progress view above the output it produced. The CLI does not print what it was
+    /// asked to do, so without this a user watching a long operation sees output with no idea which
+    /// command produced it — and no way to reproduce it in a terminal. The executable is shown by file
+    /// name rather than in full: the path is sixty characters of winget hash and says nothing useful.
+    /// Global options are included because they change the behaviour and are otherwise invisible.
+    /// </remarks>
+    public string CommandLine(IReadOnlyList<string> arguments)
+    {
+        var exe = _location.ExecutablePath is { Length: > 0 } path
+            ? Path.GetFileNameWithoutExtension(path)
+            : "android";
+
+        return string.Join(' ', new[] { exe }.Concat(GlobalOptions()).Concat(arguments).Select(Quote));
+    }
+
+    /// <summary>Wrap an argument in quotes when it contains a space, so the line can be pasted and run.</summary>
+    static string Quote(string argument)
+        => argument.Contains(' ') ? $"\"{argument}\"" : argument;
+
+    /// <summary>
     /// Global options for every call. Currently only the SDK path override, and only when the user has
     /// actually set one — otherwise the CLI's own resolution (which honours <c>ANDROID_HOME</c>) is left
     /// alone, since that's the thing Emuwren's Home page is helping them get right.

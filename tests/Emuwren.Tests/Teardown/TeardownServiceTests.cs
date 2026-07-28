@@ -791,7 +791,7 @@ public class TeardownServiceTests : IDisposable
         [
             TeardownAction.DeleteAllAvds,
             TeardownAction.ClearAndroidHome,
-            // The SDK before the CLI, so the CLI's own reported SDK path is still available as a cross-check.
+            // The SDK before the CLI, so the CLI's own progress.Reports SDK path is still available as a cross-check.
             TeardownAction.DeleteSdkDirectory,
             TeardownAction.UninstallCli,
             TeardownAction.DeleteCliData,
@@ -829,13 +829,13 @@ public class TeardownServiceTests : IDisposable
     {
         _avds.Add("medium_phone");
         var rig = Build();
-        var reported = new List<OperationStepProgress>();
+        var progress = new RecordingProgress<OperationStepProgress>();
 
         var actions = new[] { TeardownAction.DeleteAllAvds, TeardownAction.ClearAndroidHome };
         rig.Service.Execute(actions, TeardownService.ConfirmationPhrase,
-            new Progress<OperationStepProgress>(reported.Add));
+            progress);
 
-        var settled = reported
+        var settled = progress.Reports
             .Where(r => r.Output is null && r.State != OperationStepState.Running)
             .Select(r => r.StepId)
             .ToHashSet();

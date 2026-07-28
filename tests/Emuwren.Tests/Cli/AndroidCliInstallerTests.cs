@@ -132,12 +132,11 @@ public class AndroidCliInstallerTests
     public void Every_planned_step_gets_reported_so_no_row_is_left_spinning()
     {
         var (installer, _, _) = Build();
-        var reported = new List<OperationStepProgress>();
+        var progress = new RecordingProgress<OperationStepProgress>();
 
-        installer.Install(new Progress<OperationStepProgress>(reported.Add));
+        installer.Install(progress);
 
-        // Progress<T> posts asynchronously in general, but with no sync context it runs inline here.
-        var settled = reported
+        var settled = progress.Reports
             .Where(r => r.Output is null && r.State != OperationStepState.Running)
             .Select(r => r.StepId)
             .ToHashSet();
@@ -150,11 +149,11 @@ public class AndroidCliInstallerTests
     public void The_skipped_fallback_steps_are_marked_not_needed_rather_than_left_pending()
     {
         var (installer, _, _) = Build();
-        var reported = new List<OperationStepProgress>();
+        var progress = new RecordingProgress<OperationStepProgress>();
 
-        installer.Install(new Progress<OperationStepProgress>(reported.Add));
+        installer.Install(progress);
 
-        var download = reported.Last(r => r.StepId == AndroidCliInstaller.StepDownload && r.Output is null);
+        var download = progress.Reports.Last(r => r.StepId == AndroidCliInstaller.StepDownload && r.Output is null);
         Assert.Equal(OperationStepState.Done, download.State);
         Assert.Equal("not needed", download.Detail);
     }

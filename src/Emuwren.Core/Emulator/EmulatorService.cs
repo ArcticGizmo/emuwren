@@ -1,4 +1,5 @@
 using Emuwren.Core.Cli;
+using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
 
 namespace Emuwren.Core.Emulator;
@@ -77,26 +78,83 @@ public sealed class EmulatorService(
             .ToArray();
     }
 
+    /// <summary>Step ids the create checklist reports against.</summary>
+    public const string StepCreate = "emulator:create";
+    public const string StepCreateVerify = "emulator:createVerify";
+
+    /// <summary>
+    /// The checklist shown while an AVD is created, so the operation isn't a frozen button.
+    /// </summary>
+    /// <remarks>
+    /// <c>emulator create</c> resolves a system image for the profile and will <b>download one if it
+    /// isn't already installed</b>, which can take minutes on a slow line. With no checklist that is
+    /// indistinguishable from a hang, and the download — the single most useful thing to know — happens
+    /// entirely out of sight.
+    /// </remarks>
+    public static IReadOnlyList<OperationStep> PlanCreate(string profile) =>
+    [
+        new(StepCreate, $"Create an AVD from “{profile}”"),
+        new(StepCreateVerify, "Confirm it appeared"),
+    ];
+
     /// <summary>Create an AVD from a profile. The CLI names it after the profile.</summary>
-    public string Create(string profile, Action<string>? onOutput = null, CancellationToken cancellationToken = default)
+    /// <param name="progress">Reports against <see cref="PlanCreate"/>, streaming the CLI's output as it
+    /// arrives — including anything it says about fetching a system image.</param>
+    /// <returns>The name of the AVD that appeared, which the CLI derives and doesn't announce.</returns>
+    public string Create(
+        string profile,
+        IProgress<OperationStepProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         var before = Store.List().Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var output = cli.Run(["emulator", "create", profile], cancellationToken, onOutput);
+        string[] args = ["emulator", "create", profile];
+
+        Report(progress, StepCreate, OperationStepState.Running);
+        // Echo the command above its own output. The CLI doesn't say what it was asked to do, so this is
+        // the difference between "something is happening" and "this is what is happening".
+        Stream(progress, StepCreate, $"> {cli.CommandLine(args)}");
+
+        var output = cli.Run(args, cancellationToken, line => Stream(progress, StepCreate, line));
         if (output.HasProblems)
+        {
+            Report(progress, StepCreate, OperationStepState.Error, output.Problems[0]);
+            Report(progress, StepCreateVerify, OperationStepState.Pending);
             throw new InvalidOperationException(output.ProblemText);
+        }
+        Report(progress, StepCreate, OperationStepState.Done);
 
         // Verify by looking at the disk rather than trusting the exit code, and report what actually
         // appeared — the CLI derives the name from the profile and doesn't tell you what it chose.
-        var created = Store.List().Select(a => a.Name).FirstOrDefault(n => !before.Contains(n));
-        if (created is not null) return created;
+        Report(progress, StepCreateVerify, OperationStepState.Running);
+        var created = Store.List().FirstOrDefault(a => !before.Contains(a.Name));
+        if (created is not null)
+        {
+            // Name *and* image. `emulator create` takes a profile and nothing else — no API level, no
+            // variant, no ABI — so which image it picked is a decision made on the user's behalf, and
+            // reading it back off disk is the only way they get told what it chose.
+            Report(progress, StepCreateVerify, OperationStepState.Done,
+                created.Summary is { Length: > 0 } summary ? $"{created.Name} — {summary}" : created.Name);
+            return created.Name;
+        }
 
         // Creating an AVD that already exists is a no-op, not a failure.
-        if (before.Contains(profile)) return profile;
+        if (before.Contains(profile))
+        {
+            Report(progress, StepCreateVerify, OperationStepState.Warning, "already existed");
+            return profile;
+        }
 
+        Report(progress, StepCreateVerify, OperationStepState.Error, "nothing new on disk");
         throw new InvalidOperationException(
             $"The CLI reported success but no new AVD appeared in {Store.Root}.");
     }
+
+    static void Report(IProgress<OperationStepProgress>? p, string id, OperationStepState state, string? detail = null)
+        => p?.Report(new OperationStepProgress(id, state) { Detail = detail });
+
+    static void Stream(IProgress<OperationStepProgress>? p, string id, string line)
+        => p?.Report(new OperationStepProgress(id, OperationStepState.Running) { Output = line });
 
     /// <summary>
     /// Start an AVD. <b>Blocks until the emulator has finished booting</b> — that's the CLI's documented

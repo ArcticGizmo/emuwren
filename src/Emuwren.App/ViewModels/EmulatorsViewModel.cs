@@ -250,22 +250,39 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     [RelayCommand]
     private void CancelCreate() => IsCreating = false;
 
+    /// <summary>
+    /// Create the chosen profile, behind the progress checklist.
+    /// </summary>
+    /// <remarks>
+    /// The checklist is not decoration. <c>emulator create</c> picks a system image for the profile and
+    /// downloads it when it isn't already installed, which can run for minutes with nothing to show for
+    /// it — this used to be a button that went quiet and an app that looked hung. The command is echoed
+    /// above its own output so it's clear what was run and what it decided to fetch.
+    /// </remarks>
     [RelayCommand]
     private async Task CreateAsync()
     {
-        if (NewProfile is not { Length: > 0 } profile) return;
+        if (NewProfile is not { Length: > 0 } profile || IsBusy) return;
+
+        var modal = new OperationProgressViewModel($"Creating an AVD from “{profile}”");
+        modal.Load(EmulatorService.PlanCreate(profile));
+        OperationStarted?.Invoke(modal);
 
         IsBusy = true;
         try
         {
-            var created = await AppServices.RunAsync(() => _services.Emulators.Create(profile));
+            var progress = new Progress<OperationStepProgress>(modal.Apply);
+            var created = await AppServices.RunAsync(() => _services.Emulators.Create(profile, progress));
+
             IsCreating = false;
+            modal.Finish($"Created “{created}”.", OperationStepState.Done);
             Note($"Created “{created}”.");
             await RefreshAsync();
             Selected = Avds.FirstOrDefault(a => a.Name == created) ?? Selected;
         }
         catch (Exception ex)
         {
+            modal.Finish($"Couldn't create it: {ex.Message}", OperationStepState.Error);
             Fail($"Couldn't create it: {ex.Message}");
         }
         finally

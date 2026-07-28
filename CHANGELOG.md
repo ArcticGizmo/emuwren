@@ -33,6 +33,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD,
   written straight into its `config.ini` — every key Emuwren doesn't own is left exactly as it was.
 - **Start, cold boot, stop, wipe, and screenshot** your virtual devices.
+- **Creating an AVD shows its progress**, with the command echoed above the CLI's own output — including
+  the system-image download it starts. `emulator create` takes a profile and nothing else, so it picks the
+  image for you; the checklist reports which one it chose once the device is on disk.
 - **A live logcat** with a severity floor and a tag/message filter. Stack frames survive the filter,
   which is the point of having one.
 - **Teardown.** A Danger section that undoes setup — clears the environment variables (yours or everyone's)

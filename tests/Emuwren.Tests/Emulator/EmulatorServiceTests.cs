@@ -1,6 +1,7 @@
 using Emuwren.Core.Cli;
 using Emuwren.Core.Emulator;
 using Emuwren.Core.Env;
+using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Settings;
 
@@ -199,6 +200,125 @@ public class EmulatorServiceTests
 
         var ex = Assert.Throws<InvalidOperationException>(() => service.Create("medium_phone"));
         Assert.Contains("no new AVD appeared", ex.Message);
+    }
+
+    // --- What create reports while it runs ---
+    //
+    // `emulator create` takes a profile and nothing else — no API level, no variant, no ABI — and will
+    // download a system image it hasn't got. Without a checklist that's a silent multi-minute wait.
+
+    /// <summary>Run a create against <paramref name="home"/>, collecting every progress report.</summary>
+    static (string? Created, Exception? Failed, IReadOnlyList<OperationStepProgress> Reported) CreateReporting(
+        EmulatorService service, string profile = "medium_phone")
+    {
+        var progress = new RecordingProgress<OperationStepProgress>();
+        try
+        {
+            return (service.Create(profile, progress), null, progress.Reports);
+        }
+        catch (Exception ex)
+        {
+            return (null, ex, progress.Reports);
+        }
+    }
+
+    static IEnumerable<string> OutputFor(IReadOnlyList<OperationStepProgress> reported, string step)
+        => reported.Where(r => r.StepId == step && r.Output is not null).Select(r => r.Output!);
+
+    static OperationStepProgress Settled(IReadOnlyList<OperationStepProgress> reported, string step)
+        => reported.Last(r => r.StepId == step && r.Output is null && r.State != OperationStepState.Running);
+
+    [Fact]
+    public void Creating_echoes_the_command_before_its_output()
+    {
+        using var home = new TempAvdHome();
+        var (service, process) = Build(home);
+        process.Responds((exe, args) =>
+        {
+            if (exe != CliExe || !args.Contains("create")) return null;
+            home.Add("medium_phone");
+            return new ProcessResult("", [], 0, "Downloading system image…\nDone.\n", "");
+        });
+
+        var (_, _, reported) = CreateReporting(service);
+        var output = OutputFor(reported, EmulatorService.StepCreate).ToArray();
+
+        // The command first, so the output underneath it is attributable.
+        Assert.Equal("> android emulator create medium_phone", output[0]);
+        Assert.Contains("Downloading system image…", output);
+    }
+
+    [Fact]
+    public void Creating_reports_which_system_image_it_chose()
+    {
+        // The whole reason this matters: the choice is made for you, so it has to be read back and shown.
+        using var home = new TempAvdHome();
+        var (service, process) = Build(home);
+        process.Responds((exe, args) =>
+        {
+            if (exe != CliExe || !args.Contains("create")) return null;
+            home.Add("medium_phone");
+            return new ProcessResult("", [], 0, "Created.\n", "");
+        });
+
+        var (created, _, reported) = CreateReporting(service);
+
+        Assert.Equal("medium_phone", created);
+        var verify = Settled(reported, EmulatorService.StepCreateVerify);
+        Assert.Equal(OperationStepState.Done, verify.State);
+        Assert.Contains("API 36", verify.Detail);
+        Assert.Contains("x86_64", verify.Detail);
+        Assert.Contains("google_apis_playstore", verify.Detail);
+    }
+
+    [Fact]
+    public void A_failed_create_settles_both_rows_rather_than_leaving_one_spinning()
+    {
+        using var home = new TempAvdHome();
+        var (service, process) = Build(home);
+        process.Default = new ProcessResult("", [], 0, "", "Error: no system image for that profile\n");
+
+        var (_, failed, reported) = CreateReporting(service);
+
+        Assert.NotNull(failed);
+        Assert.Equal(OperationStepState.Error, Settled(reported, EmulatorService.StepCreate).State);
+        // Pending, not Running — the verify genuinely never happened.
+        Assert.Equal(OperationStepState.Pending, Settled(reported, EmulatorService.StepCreateVerify).State);
+    }
+
+    [Fact]
+    public void Recreating_an_existing_avd_settles_as_a_warning_not_a_success()
+    {
+        using var home = new TempAvdHome();
+        home.Add("medium_phone");
+        var (service, _) = Build(home);
+
+        var (created, _, reported) = CreateReporting(service);
+
+        Assert.Equal("medium_phone", created);
+        var verify = Settled(reported, EmulatorService.StepCreateVerify);
+        Assert.Equal(OperationStepState.Warning, verify.State);
+        Assert.Equal("already existed", verify.Detail);
+    }
+
+    [Fact]
+    public void The_create_plan_covers_every_step_the_run_reports()
+    {
+        using var home = new TempAvdHome();
+        var (service, process) = Build(home);
+        process.Responds((exe, args) =>
+        {
+            if (exe != CliExe || !args.Contains("create")) return null;
+            home.Add("medium_phone");
+            return new ProcessResult("", [], 0, "Created.\n", "");
+        });
+
+        var (_, _, reported) = CreateReporting(service);
+        var planned = EmulatorService.PlanCreate("medium_phone").Select(s => s.Id).ToHashSet();
+
+        // A report against an unplanned id would never appear in the window.
+        Assert.All(reported, r => Assert.Contains(r.StepId, planned));
+        Assert.All(planned, id => Assert.Contains(reported, r => r.StepId == id));
     }
 
     // --- Start / stop ---

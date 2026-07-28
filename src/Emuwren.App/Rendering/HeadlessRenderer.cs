@@ -87,6 +87,7 @@ internal static class HeadlessRenderer
 
                 RenderChangelog(outDir);
                 RenderProgressModal(outDir);
+                RenderCreateAvdModal(outDir);
             }
             finally
             {
@@ -146,6 +147,34 @@ internal static class HeadlessRenderer
         window.Show();
         Dispatcher.UIThread.RunJobs();
         window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "operation_progress.png"));
+        window.Close();
+    }
+
+    /// <summary>
+    /// Creating an AVD, mid-download. The case worth capturing: <c>emulator create</c> takes a profile and
+    /// picks the system image itself, so the echoed command and the fetch it kicks off are the only way a
+    /// user sees what was decided for them.
+    /// </summary>
+    static void RenderCreateAvdModal(string outDir)
+    {
+        const string profile = "medium_phone";
+        var progress = new OperationProgressViewModel($"Creating an AVD from “{profile}”");
+        progress.Load(Core.Emulator.EmulatorService.PlanCreate(profile));
+        progress.Apply(new(Core.Emulator.EmulatorService.StepCreate, OperationStepState.Running));
+
+        foreach (var line in new[]
+                 {
+                     "> android emulator create medium_phone",
+                     "Resolving system image for profile “medium_phone”",
+                     "Downloading system-images;android-36;google_apis_playstore;x86_64",
+                     "  [============>                  ] 41%",
+                 })
+            progress.Apply(new(Core.Emulator.EmulatorService.StepCreate, OperationStepState.Running) { Output = line });
+
+        var window = new OperationProgressWindow { DataContext = progress };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "operation_create_avd.png"));
         window.Close();
     }
 
