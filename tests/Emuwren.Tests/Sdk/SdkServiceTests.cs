@@ -1,4 +1,6 @@
 using Emuwren.Core.Cli;
+using Emuwren.Core.Emulator;
+using Emuwren.Core.Env;
 using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Sdk;
@@ -14,7 +16,8 @@ public class SdkServiceTests
 
     static (SdkService Service, RecordingProcessRunner Process) Build(
         string listing = "Installed packages:\nAvailable packages:\n",
-        SdkChannel channel = SdkChannel.Stable)
+        SdkChannel channel = SdkChannel.Stable,
+        SdkPackageLocks? locks = null)
     {
         var probe = new FakeFileProbe().WithFile(Exe);
         var process = new RecordingProcessRunner
@@ -23,8 +26,28 @@ public class SdkServiceTests
         };
         var settings = new StubSettings(new EmuwrenSettings { Channel = channel });
         var cli = new AndroidCliRunner(process, new AndroidCliLocator(probe), settings, Context);
-        return (new SdkService(cli, settings), process);
+        return (new SdkService(cli, settings, locks), process);
     }
+
+    const string Sdk = @"C:\sdk";
+
+    /// <summary>A lock check that sees <paramref name="running"/> living inside the SDK.</summary>
+    static SdkPackageLocks LocksWith(params (int Id, string Name, string Relative)[] running)
+    {
+        var probe = new FakeFileProbe();
+        var editor = new FakeEnvironmentEditor().WithPath("")
+            .WithVariable(EnvironmentService.AndroidHomeVar, Sdk);
+        var tools = new SdkTools(new EnvironmentService(editor, probe), probe);
+
+        var inspector = new FakeProcessInspector();
+        foreach (var (id, name, relative) in running)
+            inspector.With(id, name, Path.Combine(Sdk, relative));
+
+        return new SdkPackageLocks(
+            new AdbServerGuard(new RecordingProcessRunner(), tools, inspector), tools);
+    }
+
+    static SdkPackageLocks AdbRunning() => LocksWith((48512, "adb", @"platform-tools\adb.exe"));
 
     /// <summary>A listing in which <paramref name="installed"/> are present and the rest are available.</summary>
     static string Listing(string[] installed, string[] available)
@@ -240,6 +263,73 @@ public class SdkServiceTests
 
         Assert.True(result.Succeeded);
         Assert.Equal("sdk update", process.Calls[0].ArgLine);
+    }
+
+    // --- Packages whose files are in use ---
+
+    [Fact]
+    public void Updating_platform_tools_with_adb_running_never_reaches_the_cli()
+    {
+        // The CLI's own handling is to throw AccessDeniedException and write a crash report, because it
+        // deletes the directory before unzipping the replacement and Windows won't delete a running exe.
+        var (service, process) = Build(Listing(["platform-tools"], []), locks: AdbRunning());
+
+        var result = service.Update(["platform-tools"]);
+
+        Assert.False(result.Succeeded);
+        Assert.DoesNotContain(process.Calls, c => c.ArgLine.Contains("sdk update platform-tools"));
+        Assert.Contains("adb (48512)", result.Failed["platform-tools"]);
+        Assert.Contains("Stop the adb server", result.Failed["platform-tools"]);
+    }
+
+    [Fact]
+    public void A_locked_package_does_not_stop_the_others_in_the_batch()
+    {
+        var (service, process) = Build(
+            Listing(["platform-tools", "build-tools/35.0.0"], []), locks: AdbRunning());
+
+        var result = service.Install(["platform-tools", "build-tools/35.0.0"]);
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.Failed.ContainsKey("platform-tools"));
+        Assert.False(result.Failed.ContainsKey("build-tools/35.0.0"));
+        Assert.Contains(process.Calls, c => c.ArgLine == "sdk install build-tools/35.0.0");
+    }
+
+    [Fact]
+    public void Removing_platform_tools_with_adb_running_is_refused_too()
+    {
+        // Remove deletes the same directory, so it fails the same way.
+        var (service, process) = Build(Listing([], ["platform-tools"]), locks: AdbRunning());
+
+        var result = service.Remove(["platform-tools"]);
+
+        Assert.False(result.Succeeded);
+        Assert.DoesNotContain(process.Calls, c => c.ArgLine.Contains("sdk remove"));
+    }
+
+    [Fact]
+    public void Updating_everything_is_refused_while_adb_holds_the_sdk()
+    {
+        var (service, process) = Build(locks: AdbRunning());
+
+        var result = service.Update();
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("adb (48512)", result.Message);
+        Assert.DoesNotContain(process.Calls, c => c.ArgLine == "sdk update");
+    }
+
+    [Fact]
+    public void Nothing_running_leaves_every_operation_alone()
+    {
+        // The guard must be invisible in the normal case — no extra calls, no changed messages.
+        var (service, process) = Build(Listing(["platform-tools"], []), locks: LocksWith());
+
+        var result = service.Update(["platform-tools"]);
+
+        Assert.True(result.Succeeded);
+        Assert.Contains(process.Calls, c => c.ArgLine == "sdk update platform-tools");
     }
 
     [Fact]

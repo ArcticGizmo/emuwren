@@ -18,6 +18,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A real SDK manager.** All ~600 packages, grouped by category and API level, searchable, with
   multi-select install and remove and live download progress. `platform-tools` and `emulator` lead the
   list and are tagged *essential* — nothing else works without them, and neither is findable among 604 rows.
+  Every row shows its full package id, which is what search matches and what you'd type.
+- **Packages in use are refused before the CLI sees them.** Replacing a package deletes its folder first,
+  and Windows won't delete a running executable — so updating `platform-tools` with adb up made the Android
+  CLI throw and write a crash report saying nothing useful. Emuwren checks first and names the process.
+- **Output and errors are selectable**, so a failure can be copied out rather than retyped.
 - **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD,
   written straight into its `config.ini` — every key Emuwren doesn't own is left exactly as it was.
 - **Start, cold boot, stop, wipe, and screenshot** your virtual devices.

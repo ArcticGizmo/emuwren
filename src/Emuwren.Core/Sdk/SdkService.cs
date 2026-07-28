@@ -27,8 +27,15 @@ public sealed record SdkOperationResult(
 /// installed state actually changed. Nothing else is trustworthy: the tool has been observed exiting
 /// non-zero on complete success.</item>
 /// </list>
+///
+/// <para>
+/// A third: <b>a package whose files are in use is refused before the CLI is called at all</b>, because the
+/// CLI's own handling of that case is to throw and write a crash report. See <see cref="SdkPackageLocks"/>.
+/// </para>
 /// </remarks>
-public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings)
+/// <param name="locks">Pre-flight for locked files. Optional so a test can leave it out, matching
+/// <see cref="Emuwren.Core.Emulator.AdbService"/>; production always supplies it.</param>
+public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings, SdkPackageLocks? locks = null)
 {
     /// <summary>Step ids the progress checklist reports against.</summary>
     public const string StepList = "sdk:list";
@@ -112,6 +119,16 @@ public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings)
             return Apply(paths, install: true, progress, cancellationToken, verb: "update");
 
         Report(progress, StepApply, OperationStepState.Running);
+
+        // "Update everything" rewrites platform-tools among others, so the whole SDK is the target here.
+        if (locks?.BlockerForWholeSdk() is { } blocked)
+        {
+            Report(progress, StepApply, OperationStepState.Error, "files in use");
+            Report(progress, StepVerify, OperationStepState.Pending);
+            return new SdkOperationResult(false, $"Update failed: {blocked}",
+                new Dictionary<string, string>());
+        }
+
         var output = cli.Run(["sdk", "update", .. ChannelFlags()], cancellationToken,
             line => Stream(progress, StepApply, line));
 
@@ -143,6 +160,15 @@ public sealed class SdkService(AndroidCliRunner cli, ISettingsStore settings)
             var path = paths[i];
             var step = SubStepId(i);
             Report(progress, step, OperationStepState.Running);
+
+            // Checked per package and immediately before its own invocation, not once up front: a
+            // multi-package run takes minutes, and adb comes back the moment anything asks it a question.
+            if (locks?.Blocker(path) is { } blocked)
+            {
+                failed[path] = blocked;
+                Report(progress, step, OperationStepState.Error, "files in use");
+                continue;
+            }
 
             try
             {

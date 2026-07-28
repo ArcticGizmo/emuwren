@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Emuwren.Core.Sdk;
@@ -39,6 +40,15 @@ public sealed partial class SdkPackageRowViewModel(SdkPackage package) : SdkList
     /// the whole path on every row would be noise.
     /// </summary>
     public string Leaf => Package.LeafName;
+
+    /// <summary>
+    /// Show the full package id under the row when it says more than <see cref="Leaf"/> does. It's the
+    /// exact string the CLI takes back, so someone who knows what they want can search for it and read off
+    /// what they found — a leaf of "x86_64" under two levels of heading doesn't identify a package.
+    /// </summary>
+    /// <remarks>Suppressed for the bare packages, where the path and the leaf are the same word and showing
+    /// both would just print <c>emulator</c> twice.</remarks>
+    public bool ShowPath => !string.Equals(Path, Leaf, StringComparison.Ordinal);
 
     /// <summary>The system-image flavour, shown between the leaf and the description when there is one.</summary>
     public string? Variant => Package.Variant;

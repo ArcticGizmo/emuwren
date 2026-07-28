@@ -37,12 +37,15 @@
                                 </Panel>
 
                                 <StackPanel Grid.Column="1" Spacing="2">
-                                    <TextBlock Text="{Binding Label}" FontSize="{Binding LabelSize}"
-                                               FontFamily="{Binding LabelFont}"
-                                               Foreground="{Binding LabelBrush}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail}" FontSize="11"
-                                               Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
-                                               IsVisible="{Binding HasDetail}" />
+                                    <!-- Selectable: the label is a package id and the detail is usually the
+                                         reason something failed, and both are things people paste into a
+                                         search or a bug report. -->
+                                    <SelectableTextBlock Text="{Binding Label}" FontSize="{Binding LabelSize}"
+                                                         FontFamily="{Binding LabelFont}"
+                                                         Foreground="{Binding LabelBrush}" TextWrapping="Wrap" />
+                                    <SelectableTextBlock Text="{Binding Detail}" FontSize="11"
+                                                         Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                         IsVisible="{Binding HasDetail}" />
                                 </StackPanel>
                             </Grid>
 
@@ -52,8 +55,8 @@
                             <Border IsVisible="{Binding ShowOutput}" Margin="26,2,0,4"
                                     Background="#12000000" CornerRadius="6" Padding="10,8"
                                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                                <TextBlock Text="{Binding LiveOutput}" Classes="mono" FontSize="11"
-                                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
+                                <SelectableTextBlock Text="{Binding LiveOutput}" Classes="mono" FontSize="11"
+                                                     Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
                             </Border>
                         </StackPanel>
                     </DataTemplate>
@@ -62,8 +65,8 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Spacing="12">
-            <TextBlock Text="{Binding Summary}" Foreground="{Binding SummaryBrush}" FontSize="13"
-                       TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
+            <SelectableTextBlock Text="{Binding Summary}" Foreground="{Binding SummaryBrush}" FontSize="13"
+                                 TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
             <Button Classes="primary" Content="Close" HorizontalAlignment="Right"
                     IsEnabled="{Binding CanClose}" Click="OnClose" />
         </StackPanel>

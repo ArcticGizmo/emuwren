@@ -73,7 +73,6 @@ public sealed class AppServices
         Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext));
         Environment = new EnvironmentService(EnvironmentEditor, Files);
         Doctor = new DoctorService(Cli, Environment, Files);
-        Sdk = new SdkService(cliRunner, Settings);
 
         // The SDK's own binaries, found under the user's SDK root — the emulator half of the app needs
         // adb and emulator.exe for everything the Android CLI doesn't expose.
@@ -83,6 +82,13 @@ public sealed class AppServices
         // never be the thing that starts it.
         AdbServer = new AdbServerGuard(Runner, Tools, Processes);
         Adb = new AdbService(Runner, Tools, AdbServer);
+
+        // Built after the guard because it needs it: replacing a package deletes its directory first, and
+        // the CLI crashes rather than reporting when something is running out of it. The CLI's own SDK path
+        // is the fallback root — with ANDROID_HOME unset the CLI still works, and that's the state the
+        // crash was reported from.
+        Sdk = new SdkService(cliRunner, Settings,
+            new SdkPackageLocks(AdbServer, Tools, () => Cli.ReadInfo().SdkPath));
         var avdStore = new AvdStore(avdRoot);
         Emulators = new EmulatorService(cliRunner, Runner, avdStore, Adb, Tools);
         // The one place the real deletion targets are resolved. Everywhere else takes them as data, so no

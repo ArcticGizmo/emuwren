@@ -24,6 +24,9 @@
         <SolidColorBrush x:Key="FgBrush" Color="#E1E1EB" />
         <SolidColorBrush x:Key="TitleBrush" Color="#F5F5FA" />
         <SolidColorBrush x:Key="MutedBrush" Color="#8C8CA0" />
+        <!-- A step below Muted, for a secondary line that must not compete with the one above it —
+             the SDK row's package id sitting under its description. -->
+        <SolidColorBrush x:Key="FaintBrush" Color="#65657A" />
         <SolidColorBrush x:Key="AccentBrush" Color="#60A5FA" />
         <SolidColorBrush x:Key="BorderBrush" Color="#2D2D3C" />
         <SolidColorBrush x:Key="ButtonBgBrush" Color="#2D2D3C" />

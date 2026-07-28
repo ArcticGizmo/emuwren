@@ -38,11 +38,11 @@
                                     <!-- The path gets its own line, and the full width of the row rather
                                          than the column the button leaves over: these run past a hundred
                                          characters, and squeezed inline they wrap into shreds. -->
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
-                                               Text="{Binding Path}" Classes="mono" FontSize="11"
-                                               Foreground="{StaticResource MutedBrush}"
-                                               TextWrapping="Wrap" Margin="0,3,0,0"
-                                               IsVisible="{Binding HasPath}" />
+                                    <SelectableTextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                                                         Text="{Binding Path}" Classes="mono" FontSize="11"
+                                                         Foreground="{StaticResource MutedBrush}"
+                                                         TextWrapping="Wrap" Margin="0,3,0,0"
+                                                         IsVisible="{Binding HasPath}" />
 
                                     <Button Grid.Row="0" Grid.Column="2" VerticalAlignment="Top"
                                             Classes="secondary"
@@ -126,10 +126,10 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Classes="status" Classes.err="{Binding MessageIsError}"
-                       Classes.ok="{Binding !MessageIsError}"
-                       Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
-                       IsVisible="{Binding HasMessage}" />
+            <SelectableTextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                                 Classes.ok="{Binding !MessageIsError}"
+                                 Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                                 IsVisible="{Binding HasMessage}" />
 
         </StackPanel>
     </ScrollViewer>

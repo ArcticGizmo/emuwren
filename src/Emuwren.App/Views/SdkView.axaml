@@ -76,10 +76,10 @@
         <!-- Action bar, pinned to the bottom so it's reachable however far down the list you are -->
         <Border DockPanel.Dock="Bottom" Margin="0,14,0,0" IsVisible="{Binding HasCatalog}">
             <StackPanel Spacing="10">
-                <TextBlock Classes="status" Classes.err="{Binding MessageIsError}"
-                           Classes.ok="{Binding !MessageIsError}"
-                           Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
-                           IsVisible="{Binding HasMessage}" />
+                <SelectableTextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                                     Classes.ok="{Binding !MessageIsError}"
+                                     Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                                     IsVisible="{Binding HasMessage}" />
                 <StackPanel Orientation="Horizontal" Spacing="10">
                     <Button Classes="primary" Content="{Binding InstallLabel}"
                             Command="{Binding InstallSelectedCommand}"
@@ -142,6 +142,12 @@
                                     <TextBlock Text="{Binding Description}" FontSize="11"
                                                Foreground="{StaticResource MutedBrush}"
                                                TextTrimming="CharacterEllipsis" />
+                                    <!-- The full package id, which is what you'd type and what search
+                                         matches on. Selectable so it can be copied out of the list. -->
+                                    <SelectableTextBlock Text="{Binding Path}" Classes="mono" FontSize="10.5"
+                                                         Foreground="{StaticResource FaintBrush}"
+                                                         TextTrimming="CharacterEllipsis"
+                                                         IsVisible="{Binding ShowPath}" />
                                 </StackPanel>
                                 <TextBlock Grid.Column="2" Text="{Binding VersionDisplay}" Classes="mono"
                                            FontSize="11" Foreground="{StaticResource MutedBrush}"

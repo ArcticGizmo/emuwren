@@ -41,7 +41,10 @@
         <Setter Property="Foreground" Value="{DynamicResource TitleBrush}" />
     </Style>
 
-    <Style Selector="TextBlock.mono">
+    <!-- :is() rather than a bare type selector, because Avalonia matches a type name exactly — a plain
+         "TextBlock.mono" would skip SelectableTextBlock, which derives from it. Anything the user might
+         want to copy (a path, a command's output) is rendered selectable, so these have to cover both. -->
+    <Style Selector=":is(TextBlock).mono">
         <Setter Property="FontFamily" Value="Cascadia Code, Consolas, monospace" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
@@ -81,10 +84,11 @@
         </Style.Animations>
     </Style>
 
-    <!-- Status text colouring, driven by a bound class. -->
-    <Style Selector="TextBlock.status.ok"><Setter Property="Foreground" Value="{DynamicResource OkBrush}" /></Style>
-    <Style Selector="TextBlock.status.warn"><Setter Property="Foreground" Value="{DynamicResource WarnBrush}" /></Style>
-    <Style Selector="TextBlock.status.err"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></Style>
-    <Style Selector="TextBlock.status.muted"><Setter Property="Foreground" Value="{DynamicResource MutedBrush}" /></Style>
+    <!-- Status text colouring, driven by a bound class. :is() for the same reason as .mono above —
+         status lines carry error text, which is the thing users most want to copy. -->
+    <Style Selector=":is(TextBlock).status.ok"><Setter Property="Foreground" Value="{DynamicResource OkBrush}" /></Style>
+    <Style Selector=":is(TextBlock).status.warn"><Setter Property="Foreground" Value="{DynamicResource WarnBrush}" /></Style>
+    <Style Selector=":is(TextBlock).status.err"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></Style>
+    <Style Selector=":is(TextBlock).status.muted"><Setter Property="Foreground" Value="{DynamicResource MutedBrush}" /></Style>
 
 </Styles>
