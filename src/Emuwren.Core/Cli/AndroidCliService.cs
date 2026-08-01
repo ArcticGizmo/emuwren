@@ -5,7 +5,7 @@ namespace Emuwren.Core.Cli;
 /// other services (<c>SdkService</c>, <c>EmulatorService</c>) share the same <see cref="AndroidCliRunner"/>
 /// rather than going through here — this is the "about the tool itself" surface Home reads.
 /// </summary>
-public sealed class AndroidCliService(AndroidCliRunner runner, AndroidCliInstaller installer)
+public sealed class AndroidCliService(AndroidCliRunner runner, AndroidCliInstaller installer, CliInfoCache infoCache)
 {
     public AndroidCliRunner Runner { get; } = runner;
     public AndroidCliInstaller Installer { get; } = installer;
@@ -14,13 +14,29 @@ public sealed class AndroidCliService(AndroidCliRunner runner, AndroidCliInstall
     public AndroidCliLocation Locate() => Runner.Relocate();
 
     /// <summary>
-    /// Read <c>android info</c>. Returns <see cref="AndroidCliInfo.Unknown"/> rather than throwing when
-    /// the CLI is missing or unreadable, because Home renders this beside a "not installed" state and
+    /// Read <c>android info</c>, from the cache when the CLI executable hasn't changed since it was last
+    /// read (<see cref="CliInfoCache"/>) — this is the one check slow enough to be worth caching, since it
+    /// launches the CLI's bundled JRE. Returns <see cref="AndroidCliInfo.Unknown"/> rather than throwing
+    /// when the CLI is missing or unreadable, because Home renders this beside a "not installed" state and
     /// mustn't fall over on the way.
     /// </summary>
     public AndroidCliInfo ReadInfo(CancellationToken cancellationToken = default)
     {
-        try { return AndroidCliInfo.Parse(Runner.Run(["info"], cancellationToken).Lines); }
+        var location = Runner.EnsureLocated();
+        if (!location.Found) return AndroidCliInfo.Unknown;
+
+        return infoCache.Read(location) ?? ReadInfoFresh(cancellationToken);
+    }
+
+    /// <summary>Actually run <c>android info</c>, and cache what it said against the current executable.</summary>
+    AndroidCliInfo ReadInfoFresh(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var info = AndroidCliInfo.Parse(Runner.Run(["info"], cancellationToken).Lines);
+            if (info != AndroidCliInfo.Unknown) infoCache.Write(Runner.Location, info);
+            return info;
+        }
         catch (AndroidCliMissingException) { return AndroidCliInfo.Unknown; }
         catch (Exception ex) when (ex is not OperationCanceledException) { return AndroidCliInfo.Unknown; }
     }
@@ -32,10 +48,12 @@ public sealed class AndroidCliService(AndroidCliRunner runner, AndroidCliInstall
     /// <returns>A user-facing sentence describing what happened.</returns>
     public string Update(IProgress<string>? output = null, CancellationToken cancellationToken = default)
     {
-        var before = ReadInfo(cancellationToken).Version;
+        // Both reads bypass the cache and rewrite it: an update moves the payload version without
+        // necessarily touching the launcher, which is the one thing the cache's signature can't see.
+        var before = ReadInfoFresh(cancellationToken).Version;
 
         var result = Runner.Run(["update"], cancellationToken, line => output?.Report(line));
-        var after = ReadInfo(cancellationToken).Version;
+        var after = ReadInfoFresh(cancellationToken).Version;
 
         if (before is not null && after is not null && before != after)
             return $"Updated the Android CLI from {before} to {after}.";

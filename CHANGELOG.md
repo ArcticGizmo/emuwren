@@ -10,7 +10,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **Setup checks with fixes attached.** Home reports the Android CLI, `ANDROID_HOME`, `platform-tools`
-  on your PATH, and adb — each with a button that fixes it.
+  on your PATH, and adb — each with a button that fixes it. And they're quick: `android info` launches the
+  CLI's bundled JRE — about a second — so its result is cached against the executable it came from and
+  re-read on the next load instead of paid for again. A CLI update (which moves the launcher) refreshes it.
 - **Installs the Android CLI for you**, via winget or Google's own installer. No admin rights either way.
 - **Sets `ANDROID_HOME` and extends your PATH.** User scope by default, so no UAC prompt; tick "for
   everyone" to set it machine-wide and Windows will ask. Both PATH edits show you the full before and

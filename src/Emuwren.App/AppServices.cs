@@ -75,7 +75,8 @@ public sealed class AppServices
 
         var locator = new AndroidCliLocator(Files);
         var cliRunner = new AndroidCliRunner(Runner, locator, Settings, SearchContext);
-        Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext));
+        Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext),
+            new CliInfoCache(Paths));
         Environment = new EnvironmentService(EnvironmentEditor, Files);
         // Discovery searches the freshly-read user PATH first (same reasoning as the CLI locator), then the
         // usual JDK install locations from the environment.

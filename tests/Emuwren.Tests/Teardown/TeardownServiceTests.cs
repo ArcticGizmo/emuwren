@@ -4,6 +4,7 @@ using Emuwren.Core.Env;
 using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Settings;
+using Emuwren.Core.Store;
 using Emuwren.Core.Teardown;
 using Emuwren.Tests.Emulator;
 using ElevationOutcome = Emuwren.Core.Processes.ElevationOutcome;
@@ -114,7 +115,8 @@ public class TeardownServiceTests : IDisposable
         CliSearchContext Context() => new(null, [@"C:\winget"], @"C:\nope", @"C:\nope");
 
         var cliRunner = new AndroidCliRunner(process, locator, settings, Context);
-        var cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(process, probe, locator, Context));
+        var cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(process, probe, locator, Context),
+            new CliInfoCache(new EmuwrenPaths(Path.Combine(Path.GetTempPath(), "emuwren-td-" + Guid.NewGuid().ToString("N")))));
         var tools = new SdkTools(environment, probe);
         var inspector = processes ?? new FakeProcessInspector();
         var guard = new AdbServerGuard(process, tools, inspector);

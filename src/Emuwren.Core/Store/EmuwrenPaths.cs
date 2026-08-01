@@ -15,6 +15,9 @@ public interface IEmuwrenPaths
 
     /// <summary>Cached SDK catalogue, so the SDK page can render before the CLI has been re-queried.</summary>
     string SdkCacheFile { get; }
+
+    /// <summary>Cached <c>android info</c>, so Home's checks don't pay the CLI's ~1s JRE launch every load.</summary>
+    string CliInfoCacheFile { get; }
 }
 
 /// <summary>Filesystem implementation of <see cref="IEmuwrenPaths"/>.</summary>
@@ -27,4 +30,5 @@ public sealed class EmuwrenPaths : IEmuwrenPaths
     public string Root { get; }
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string SdkCacheFile => Path.Combine(Root, "sdk-catalog.json");
+    public string CliInfoCacheFile => Path.Combine(Root, "cli-info.json");
 }
