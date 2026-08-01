@@ -1,0 +1,78 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        x:Class="Emuwren.App.Views.DebugWindow"
+        x:DataType="vm:DebugViewModel"
+        Width="960" Height="680" MinWidth="560" MinHeight="400"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource FormBgBrush}"
+        Title="{Binding Title}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="20" RowSpacing="12">
+
+        <StackPanel Grid.Row="0" Spacing="10">
+            <TextBlock Text="{Binding Title}" Classes="pagetitle" FontSize="16" />
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                <Button Grid.Column="0" Classes="primary" Content="Start logcat"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding StartLogcatCommand}"
+                        IsVisible="{Binding !IsLogging}" />
+                <Button Grid.Column="0" Classes="danger" Content="Stop logcat"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding StopLogcatCommand}"
+                        IsVisible="{Binding IsLogging}" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding LogLevels}"
+                          SelectedItem="{Binding LogLevel}" MinWidth="110" />
+                <TextBox Grid.Column="2" Text="{Binding LogSearch}"
+                         PlaceholderText="Filter by tag or message" />
+                <Button Grid.Column="3" Classes="secondary" Content="Clear"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding ClearLogCommand}" />
+            </Grid>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="#18000000" CornerRadius="8" Padding="8,6"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Log}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Raw}" Classes="mono" FontSize="11"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       TextWrapping="NoWrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <StackPanel Grid.Row="2" Spacing="8">
+            <Button Classes="secondary" Content="Read device properties" HorizontalAlignment="Left"
+                    Padding="12,6" FontSize="12"
+                    Command="{Binding LoadPropertiesCommand}" />
+            <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"
+                          IsVisible="{Binding DeviceProperties.Count}">
+                <ItemsControl ItemsSource="{Binding DeviceProperties}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DevicePropertyViewModel">
+                            <Grid ColumnDefinitions="220,*" Margin="0,2">
+                                <TextBlock Grid.Column="0" Text="{Binding Name}" Classes="mono" FontSize="11"
+                                           Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Value}" Classes="mono" FontSize="11"
+                                           TextWrapping="Wrap" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Classes="status err" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap"
+                       IsVisible="{Binding HasMessage}" />
+        </StackPanel>
+    </Grid>
+</Window>

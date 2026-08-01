@@ -16,6 +16,7 @@ public partial class MainWindow : Window
             {
                 vm.OperationStarted += ShowOperation;
                 vm.CreateAvdRequested += ShowCreateAvd;
+                vm.DebugRequested += ShowDebug;
             }
         };
     }
@@ -27,4 +28,9 @@ public partial class MainWindow : Window
     // up keeps the AVD list from shifting underneath it.
     async void ShowCreateAvd(EmulatorsViewModel emulators)
         => await new CreateAvdWindow { DataContext = emulators }.ShowDialog(this);
+
+    // The debug view is non-blocking on purpose: it streams one device's log while the main window stays
+    // usable for starting others.
+    void ShowDebug(DebugViewModel debug)
+        => new DebugWindow { DataContext = debug }.Show(this);
 }

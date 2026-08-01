@@ -66,24 +66,28 @@ internal static class HeadlessRenderer
 
                     Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
 
-                    // The other two emulator tabs, which is where most of this page lives.
-                    if (page is EmulatorsViewModel tabbed && tabbed.Avds.Count > 0)
+                    // The emulator detail views: the overview (default), its delete confirmation posed
+                    // rather than triggered, and the full-content editor.
+                    if (page is EmulatorsViewModel detail && detail.Avds.Count > 0)
                     {
-                        CaptureTab(vm, 1, Path.Combine(outDir, "main_emulators_run.png"));
-                        CaptureTab(vm, 2, Path.Combine(outDir, "main_emulators_debug.png"));
+                        detail.Selected ??= detail.Avds[0];
 
-                        // The delete confirmation, posed rather than triggered. Invoking the command
-                        // would be harmless (it only measures) but the rule stands: the renderer sets
-                        // view-model state, it never runs an operation to make a page look interesting.
-                        tabbed.Selected ??= tabbed.Avds[0];
-                        if (tabbed.Selected is { } target)
+                        // The delete confirmation. Posing it (not invoking the command) keeps to the rule
+                        // that the renderer sets view-model state, never runs an operation — though here the
+                        // command only measures a directory.
+                        if (detail.Selected is { } target)
                         {
                             var footprint = Core.Teardown.DiskFootprint.Measure(target.Avd.Directory);
-                            tabbed.DeleteDetail = footprint?.Describe ?? target.Avd.Directory;
-                            tabbed.IsConfirmingDelete = true;
-                            CaptureTab(vm, 1, Path.Combine(outDir, "main_emulators_delete.png"));
-                            tabbed.IsConfirmingDelete = false;
+                            detail.DeleteDetail = footprint?.Describe ?? target.Avd.Directory;
+                            detail.IsConfirmingDelete = true;
+                            Capture(vm, Path.Combine(outDir, "main_emulators_delete.png"));
+                            detail.IsConfirmingDelete = false;
                         }
+
+                        // The editor, full-content. BeginEdit only flips a flag — no I/O, no mutation.
+                        detail.BeginEditCommand.Execute(null);
+                        Capture(vm, Path.Combine(outDir, "main_emulators_edit.png"));
+                        detail.EndEditCommand.Execute(null);
                     }
 
                     // A second SDK frame showing system images: the one category the per-API split exists
@@ -102,6 +106,7 @@ internal static class HeadlessRenderer
                 RenderProgressModal(outDir);
                 RenderCreateAvdForm(outDir, services);
                 RenderCreateAvdModal(outDir);
+                RenderDebugWindow(outDir, services);
             }
             finally
             {
@@ -220,25 +225,32 @@ internal static class HeadlessRenderer
     }
 
     /// <summary>
-    /// Capture a page whose detail pane is a <c>TabControl</c>, with tab <paramref name="index"/> selected.
-    /// The tabs are found by walking the visual tree rather than driven from the view-model, because which
-    /// tab is showing is view state and the view-model rightly knows nothing about it.
+    /// The per-device debug window, with a representative slice of log and properties posed directly — the
+    /// window never starts a real stream in this path, so it touches no adb.
     /// </summary>
-    static void CaptureTab(MainWindowViewModel vm, int index, string path)
+    static void RenderDebugWindow(string outDir, AppServices services)
     {
-        var window = new MainWindow { DataContext = vm };
+        var debug = new DebugViewModel(services, "emulator-5554", "medium_phone_api36");
+        foreach (var line in new[]
+                 {
+                     "10-31 09:15:02.114  1423  1423 I ActivityManager: Start proc com.android.systemui",
+                     "10-31 09:15:02.660  1423  1460 D WifiService: setWifiEnabled: true",
+                     "10-31 09:15:03.201  1902  1902 I chatty  : uid=1000 expire 4 lines",
+                     "10-31 09:15:03.884  1423  1441 W BatteryStatsService: power: 3.7V level: 100",
+                 })
+            debug.Log.Add(Core.Emulator.LogcatLine.Parse(line));
+        foreach (var (k, v) in new[]
+                 {
+                     ("ro.product.model", "sdk_gphone64_x86_64"),
+                     ("ro.build.version.sdk", "36"),
+                     ("ro.build.version.release", "16"),
+                 })
+            debug.DeviceProperties.Add(new DevicePropertyViewModel(k, v));
+
+        var window = new DebugWindow { DataContext = debug };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-
-        if (window.GetVisualDescendants().OfType<TabControl>().FirstOrDefault() is { } tabs
-            && index < tabs.ItemCount)
-        {
-            tabs.SelectedIndex = index;
-            Dispatcher.UIThread.RunJobs();
-            Dispatcher.UIThread.RunJobs();
-            window.CaptureRenderedFrame()?.Save(path);
-        }
-
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "debug_window.png"));
         window.Close();
     }
 

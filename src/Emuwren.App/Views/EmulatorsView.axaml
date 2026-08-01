@@ -5,11 +5,6 @@
              x:DataType="vm:EmulatorsViewModel">
 
     <UserControl.Styles>
-        <Style Selector="TabItem">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Padding" Value="14,8" />
-            <Setter Property="MinHeight" Value="0" />
-        </Style>
         <Style Selector="ListBoxItem">
             <Setter Property="Padding" Value="10,8" />
             <Setter Property="CornerRadius" Value="8" />
@@ -43,8 +38,10 @@
             </StackPanel>
         </Border>
 
-        <!-- List + detail -->
-        <Grid Grid.Row="2" ColumnDefinitions="300,*" ColumnSpacing="14">
+        <!-- Browse (list + overview) or Edit (full-content settings editor). -->
+        <Panel Grid.Row="2">
+
+        <Grid IsVisible="{Binding !IsEditing}" ColumnDefinitions="300,*" ColumnSpacing="14">
 
             <Border Grid.Column="0" Classes="panel" Padding="8,10">
                 <DockPanel LastChildFill="True">
@@ -95,122 +92,58 @@
                 </DockPanel>
             </Border>
 
-            <!-- Detail -->
-            <Border Grid.Column="1" Classes="panel" Padding="4,8">
+            <!-- Overview: read-only device info + lifecycle / maintenance / debug controls. -->
+            <Border Grid.Column="1" Classes="panel" Padding="0">
                 <Panel>
                     <TextBlock Classes="help" Margin="18" VerticalAlignment="Top"
                                IsVisible="{Binding !HasSelection}"
                                Text="Select a virtual device, or create one with “New device…”." />
 
-                    <TabControl IsVisible="{Binding HasSelection}" Padding="14,10">
+                    <Grid IsVisible="{Binding HasSelection}" RowDefinitions="Auto,*" Margin="20,18">
 
-                        <!-- Configure -->
-                        <TabItem Header="Configure">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <StackPanel Spacing="16" Margin="4,10,4,4" MaxWidth="520"
-                                            HorizontalAlignment="Left">
-                                    <TextBlock Classes="help"
-                                               Text="Written straight into this AVD's config.ini. Only these keys are touched — the camera, sensor and SD-card settings are left exactly as they are, and the original file is kept as config.ini.emuwren.bak." />
-                                    <TextBlock Classes="status warn" FontSize="12" TextWrapping="Wrap"
-                                               IsVisible="{Binding !CanEditHardware}"
-                                               Text="Stop the device to change its hardware — the emulator reads this file when it launches." />
+                        <!-- Title + top-right Edit / Delete -->
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                            <StackPanel Grid.Column="0" Spacing="3">
+                                <TextBlock Text="{Binding Selected.DisplayName}" Classes="pagetitle" FontSize="18" />
+                                <TextBlock Text="{Binding Selected.Summary}" Classes="help" />
+                                <TextBlock Text="{Binding Selected.StateLabel}" Classes="field"
+                                           Foreground="{Binding Selected.StateBrush}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Classes="secondary" Content="Edit"
+                                    VerticalAlignment="Top"
+                                    Command="{Binding BeginEditCommand}" IsEnabled="{Binding !IsBusy}" />
+                            <Button Grid.Column="2" Classes="danger" Content="Delete…"
+                                    VerticalAlignment="Top"
+                                    Command="{Binding RemoveCommand}" IsEnabled="{Binding !Selected.IsRunning}" />
+                        </Grid>
 
-                                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
-                                          ColumnSpacing="14" RowSpacing="12"
-                                          IsEnabled="{Binding CanEditHardware}">
-                                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
-                                            <TextBlock Classes="field" Text="RAM (MB)" />
-                                            <TextBox Text="{Binding RamText}" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
-                                            <TextBlock Classes="field" Text="VM heap (MB)" />
-                                            <TextBox Text="{Binding HeapText}" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
-                                            <TextBlock Classes="field" Text="CPU cores" />
-                                            <TextBox Text="{Binding CoresText}" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
-                                            <TextBlock Classes="field" Text="Screen density (dpi)" />
-                                            <TextBox Text="{Binding DensityText}" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4">
-                                            <TextBlock Classes="field" Text="Screen width (px)" />
-                                            <TextBox Text="{Binding WidthText}" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4">
-                                            <TextBlock Classes="field" Text="Screen height (px)" />
-                                            <TextBox Text="{Binding HeightText}" />
-                                        </StackPanel>
-                                    </Grid>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0">
+                            <StackPanel Spacing="22" MaxWidth="560" HorizontalAlignment="Left">
 
-                                    <StackPanel Spacing="4" IsEnabled="{Binding CanEditHardware}">
-                                        <TextBlock Classes="field" Text="GPU mode" />
-                                        <ComboBox ItemsSource="{Binding GpuModes}" SelectedItem="{Binding GpuMode}"
-                                                  MinWidth="220" HorizontalAlignment="Left" />
+                                <!-- Deleting an AVD takes its disk images and user data with it, and none of
+                                     that comes back. Confirmed, like every other destructive action here, and
+                                     it says how much is about to go. -->
+                                <Border IsVisible="{Binding IsConfirmingDelete}"
+                                        Background="#1AF87171" CornerRadius="8" Padding="14,12"
+                                        BorderBrush="{StaticResource DangerBrush}" BorderThickness="1">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Classes="field" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                   Text="{Binding Selected.Name, StringFormat='Delete “{0}” for good?'}" />
+                                        <TextBlock Classes="help" TextWrapping="Wrap"
+                                                   Text="Its disk images and everything on the device — installed apps, accounts, files — go with it. This can't be undone." />
+                                        <SelectableTextBlock Text="{Binding DeleteDetail}" Classes="mono"
+                                                             FontSize="11" TextWrapping="Wrap"
+                                                             Foreground="{StaticResource MutedBrush}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <Button Classes="danger" Content="Delete it"
+                                                    Command="{Binding ConfirmDeleteCommand}" />
+                                            <Button Classes="secondary" Content="Cancel"
+                                                    Command="{Binding CancelDeleteCommand}" />
+                                        </StackPanel>
                                     </StackPanel>
+                                </Border>
 
-                                    <CheckBox IsChecked="{Binding ColdBootAlways}"
-                                              IsEnabled="{Binding CanEditHardware}"
-                                              Foreground="{StaticResource FgBrush}"
-                                              Content="Always cold boot (ignore snapshots)" />
-
-                                    <StackPanel Orientation="Horizontal" Spacing="10"
-                                                IsEnabled="{Binding CanEditHardware}">
-                                        <Button Classes="primary" Content="Save hardware"
-                                                Command="{Binding SaveHardwareCommand}" />
-                                        <Button Classes="secondary" Content="Revert"
-                                                Command="{Binding RevertHardwareCommand}" />
-                                    </StackPanel>
-
-                                    <!-- The "any setting" escape hatch: every config.ini key, edited surgically. -->
-                                    <Expander Header="Advanced — all config.ini keys"
-                                              IsEnabled="{Binding CanEditHardware}">
-                                        <StackPanel Spacing="10" Margin="0,10,0,0">
-                                            <TextBlock Classes="help"
-                                                       Text="Every key in this AVD's config.ini. Edit a value, add a key, or remove one — the write is surgical, so comments and untouched keys survive, and the original is kept as config.ini.emuwren.bak." />
-                                            <ItemsControl ItemsSource="{Binding ConfigKeys}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:ConfigEntryViewModel">
-                                                        <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8"
-                                                              Margin="0,0,0,6">
-                                                            <TextBox Grid.Column="0" Text="{Binding Name}"
-                                                                     Classes="mono" FontSize="12"
-                                                                     IsReadOnly="{Binding IsExisting}"
-                                                                     PlaceholderText="key" />
-                                                            <TextBox Grid.Column="1" Text="{Binding Value}"
-                                                                     Classes="mono" FontSize="12"
-                                                                     PlaceholderText="value" />
-                                                            <Button Grid.Column="2" Classes="secondary"
-                                                                    Content="✕" Padding="10,6"
-                                                                    Command="{Binding $parent[ItemsControl].DataContext.RemoveConfigKeyCommand}"
-                                                                    CommandParameter="{Binding}" />
-                                                        </Grid>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                                <Button Classes="secondary" Content="Add key"
-                                                        Command="{Binding AddConfigKeyCommand}" />
-                                                <Button Classes="primary" Content="Save config.ini"
-                                                        Command="{Binding SaveConfigCommand}" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Expander>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </TabItem>
-
-                        <!-- Run -->
-                        <TabItem Header="Run">
-                            <StackPanel Spacing="16" Margin="4,14,4,4" MaxWidth="520"
-                                        HorizontalAlignment="Left">
-                                <StackPanel Spacing="4">
-                                    <TextBlock Classes="phead" Text="STATE" />
-                                    <TextBlock Text="{Binding Selected.StateLabel}" Classes="field"
-                                               Foreground="{Binding Selected.StateBrush}" />
-                                </StackPanel>
-
+                                <!-- Lifecycle -->
                                 <StackPanel Spacing="10">
                                     <TextBlock Classes="phead" Text="LIFECYCLE" />
                                     <TextBlock Classes="help"
@@ -228,124 +161,163 @@
                                     </StackPanel>
                                 </StackPanel>
 
+                                <!-- Maintenance + Debug -->
                                 <StackPanel Spacing="10">
                                     <TextBlock Classes="phead" Text="MAINTENANCE" />
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <Button Classes="secondary" Content="Screenshot"
                                                 Command="{Binding ScreenshotCommand}"
                                                 IsEnabled="{Binding Selected.IsReady}" />
+                                        <Button Classes="secondary" Content="Debug…"
+                                                Command="{Binding OpenDebugCommand}"
+                                                IsEnabled="{Binding Selected.IsReady}" />
                                         <Button Classes="danger" Content="Wipe data"
                                                 Command="{Binding WipeDataCommand}"
                                                 IsEnabled="{Binding !Selected.IsRunning}" />
-                                        <Button Classes="danger" Content="Delete device…"
-                                                Command="{Binding RemoveCommand}"
-                                                IsEnabled="{Binding !Selected.IsRunning}" />
                                     </StackPanel>
                                     <TextBlock Classes="help"
-                                               Text="Screenshots are saved under ./captures. Wiping launches the device with its user data cleared. Deleting needs the device stopped." />
+                                               Text="Screenshots are saved under ./captures. Debug opens live logcat and device properties in its own window. Wiping launches the device with its user data cleared." />
+                                </StackPanel>
 
-                                    <!-- Deleting an AVD takes its disk images and user data with it, and
-                                         none of that comes back. Confirmed, like every other destructive
-                                         action here, and it says how much is about to go. -->
-                                    <Border IsVisible="{Binding IsConfirmingDelete}"
-                                            Background="#1AF87171" CornerRadius="8" Padding="14,12"
-                                            BorderBrush="{StaticResource DangerBrush}" BorderThickness="1">
-                                        <StackPanel Spacing="10">
-                                            <TextBlock Classes="field" FontWeight="SemiBold"
-                                                       TextWrapping="Wrap"
-                                                       Text="{Binding Selected.Name, StringFormat='Delete “{0}” for good?'}" />
-                                            <TextBlock Classes="help" TextWrapping="Wrap"
-                                                       Text="Its disk images and everything on the device — installed apps, accounts, files — go with it. This can't be undone." />
-                                            <SelectableTextBlock Text="{Binding DeleteDetail}" Classes="mono"
-                                                                 FontSize="11" TextWrapping="Wrap"
-                                                                 Foreground="{StaticResource MutedBrush}" />
-                                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                                <Button Classes="danger" Content="Delete it"
-                                                        Command="{Binding ConfirmDeleteCommand}" />
-                                                <Button Classes="secondary" Content="Cancel"
-                                                        Command="{Binding CancelDeleteCommand}" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
+                                <!-- Hardware (read-only — change it with Edit) -->
+                                <StackPanel Spacing="10">
+                                    <TextBlock Classes="phead" Text="HARDWARE" />
+                                    <Grid ColumnDefinitions="150,*" RowSpacing="9"
+                                          RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="help" Text="RAM" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" Text="{Binding RamDisplay}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="help" Text="VM heap" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="field" Text="{Binding HeapDisplay}" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="help" Text="CPU cores" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="field" Text="{Binding CoresDisplay}" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="help" Text="Resolution" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" Classes="field" Text="{Binding ResolutionDisplay}" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Classes="help" Text="Density" />
+                                        <TextBlock Grid.Row="4" Grid.Column="1" Classes="field" Text="{Binding DensityDisplay}" />
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Classes="help" Text="GPU mode" />
+                                        <TextBlock Grid.Row="5" Grid.Column="1" Classes="field" Text="{Binding GpuDisplay}" />
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Classes="help" Text="Boot" />
+                                        <TextBlock Grid.Row="6" Grid.Column="1" Classes="field" Text="{Binding ColdBootDisplay}" />
+                                    </Grid>
+                                    <TextBlock Classes="help"
+                                               Text="Change any of these — and every other config.ini key — with Edit." />
                                 </StackPanel>
                             </StackPanel>
-                        </TabItem>
-
-                        <!-- Debug -->
-                        <TabItem Header="Debug">
-                            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="4,12,4,4">
-                                <StackPanel Grid.Row="0" Spacing="10">
-                                    <TextBlock Classes="help" IsVisible="{Binding !Selected.IsReady}"
-                                               Text="Start the device to read its log and properties." />
-                                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8"
-                                          IsEnabled="{Binding Selected.IsReady}">
-                                        <Button Grid.Column="0" Classes="primary" Content="Start logcat"
-                                                Padding="12,6" FontSize="12"
-                                                Command="{Binding StartLogcatCommand}"
-                                                IsVisible="{Binding !IsLogging}" />
-                                        <Button Grid.Column="0" Classes="danger" Content="Stop logcat"
-                                                Padding="12,6" FontSize="12"
-                                                Command="{Binding StopLogcatCommand}"
-                                                IsVisible="{Binding IsLogging}" />
-                                        <ComboBox Grid.Column="1" ItemsSource="{Binding LogLevels}"
-                                                  SelectedItem="{Binding LogLevel}" MinWidth="110" />
-                                        <TextBox Grid.Column="2" Text="{Binding LogSearch}"
-                                                 PlaceholderText="Filter by tag or message" />
-                                        <Button Grid.Column="3" Classes="secondary" Content="Clear"
-                                                Padding="12,6" FontSize="12"
-                                                Command="{Binding ClearLogCommand}" />
-                                    </Grid>
-                                </StackPanel>
-
-                                <Border Grid.Row="1" Background="#18000000" CornerRadius="8" Padding="8,6"
-                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                                  HorizontalScrollBarVisibility="Auto">
-                                        <ItemsControl ItemsSource="{Binding Log}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <VirtualizingStackPanel />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <TextBlock Text="{Binding Raw}" Classes="mono" FontSize="11"
-                                                               Foreground="{StaticResource MutedBrush}"
-                                                               TextWrapping="NoWrap" />
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </ScrollViewer>
-                                </Border>
-
-                                <StackPanel Grid.Row="2" Spacing="8">
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <Button Classes="secondary" Content="Read device properties"
-                                                Padding="12,6" FontSize="12"
-                                                Command="{Binding LoadPropertiesCommand}"
-                                                IsEnabled="{Binding Selected.IsReady}" />
-                                    </StackPanel>
-                                    <ItemsControl ItemsSource="{Binding DeviceProperties}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:DevicePropertyViewModel">
-                                                <Grid ColumnDefinitions="220,*" Margin="0,2">
-                                                    <TextBlock Grid.Column="0" Text="{Binding Name}" Classes="mono"
-                                                               FontSize="11"
-                                                               Foreground="{StaticResource MutedBrush}" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" Classes="mono"
-                                                               FontSize="11" TextWrapping="Wrap" />
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Grid>
-                        </TabItem>
-
-                    </TabControl>
+                        </ScrollViewer>
+                    </Grid>
                 </Panel>
             </Border>
         </Grid>
+
+        <!-- Edit: the full-content settings editor, straight into this AVD's config.ini. -->
+        <Border IsVisible="{Binding IsEditing}" Classes="panel" Padding="0">
+            <Grid RowDefinitions="Auto,*" Margin="20,18">
+
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                        <TextBlock Classes="pagetitle" FontSize="18"
+                                   Text="{Binding Selected.DisplayName, StringFormat='Editing “{0}”'}" />
+                        <TextBlock Classes="help"
+                                   Text="Written straight into this AVD's config.ini. Only the keys you change are touched — cameras, sensors and the SD card are left alone, and the original is kept as config.ini.emuwren.bak." />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="secondary" Content="Done" VerticalAlignment="Top"
+                            Command="{Binding EndEditCommand}" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,16,0,0">
+                    <StackPanel Spacing="16" MaxWidth="560" HorizontalAlignment="Left">
+                        <TextBlock Classes="status warn" FontSize="12" TextWrapping="Wrap"
+                                   IsVisible="{Binding !CanEditHardware}"
+                                   Text="Stop the device to change its hardware — the emulator reads this file when it launches." />
+
+                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
+                              ColumnSpacing="14" RowSpacing="12"
+                              IsEnabled="{Binding CanEditHardware}">
+                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                                <TextBlock Classes="field" Text="RAM (MB)" />
+                                <TextBox Text="{Binding RamText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="field" Text="VM heap (MB)" />
+                                <TextBox Text="{Binding HeapText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+                                <TextBlock Classes="field" Text="CPU cores" />
+                                <TextBox Text="{Binding CoresText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="field" Text="Screen density (dpi)" />
+                                <TextBox Text="{Binding DensityText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4">
+                                <TextBlock Classes="field" Text="Screen width (px)" />
+                                <TextBox Text="{Binding WidthText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="field" Text="Screen height (px)" />
+                                <TextBox Text="{Binding HeightText}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Spacing="4" IsEnabled="{Binding CanEditHardware}">
+                            <TextBlock Classes="field" Text="GPU mode" />
+                            <ComboBox ItemsSource="{Binding GpuModes}" SelectedItem="{Binding GpuMode}"
+                                      MinWidth="220" HorizontalAlignment="Left" />
+                        </StackPanel>
+
+                        <CheckBox IsChecked="{Binding ColdBootAlways}"
+                                  IsEnabled="{Binding CanEditHardware}"
+                                  Foreground="{StaticResource FgBrush}"
+                                  Content="Always cold boot (ignore snapshots)" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="10"
+                                    IsEnabled="{Binding CanEditHardware}">
+                            <Button Classes="primary" Content="Save hardware"
+                                    Command="{Binding SaveHardwareCommand}" />
+                            <Button Classes="secondary" Content="Revert"
+                                    Command="{Binding RevertHardwareCommand}" />
+                        </StackPanel>
+
+                        <!-- The "any setting" escape hatch: every config.ini key, edited surgically. -->
+                        <Expander Header="Advanced — all config.ini keys"
+                                  IsEnabled="{Binding CanEditHardware}">
+                            <StackPanel Spacing="10" Margin="0,10,0,0">
+                                <TextBlock Classes="help"
+                                           Text="Every key in this AVD's config.ini. Edit a value, add a key, or remove one — the write is surgical, so comments and untouched keys survive, and the original is kept as config.ini.emuwren.bak." />
+                                <ItemsControl ItemsSource="{Binding ConfigKeys}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ConfigEntryViewModel">
+                                            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8"
+                                                  Margin="0,0,0,6">
+                                                <TextBox Grid.Column="0" Text="{Binding Name}"
+                                                         Classes="mono" FontSize="12"
+                                                         IsReadOnly="{Binding IsExisting}"
+                                                         PlaceholderText="key" />
+                                                <TextBox Grid.Column="1" Text="{Binding Value}"
+                                                         Classes="mono" FontSize="12"
+                                                         PlaceholderText="value" />
+                                                <Button Grid.Column="2" Classes="secondary"
+                                                        Content="✕" Padding="10,6"
+                                                        Command="{Binding $parent[ItemsControl].DataContext.RemoveConfigKeyCommand}"
+                                                        CommandParameter="{Binding}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Button Classes="secondary" Content="Add key"
+                                            Command="{Binding AddConfigKeyCommand}" />
+                                    <Button Classes="primary" Content="Save config.ini"
+                                            Command="{Binding SaveConfigCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        </Panel>
 
         <!-- Status message. The new-device form now lives in its own modal (CreateAvdWindow). -->
         <TextBlock Grid.Row="3" Classes="status" Classes.err="{Binding MessageIsError}"

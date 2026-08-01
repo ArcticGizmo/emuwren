@@ -28,15 +28,8 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     readonly AppServices _services;
     readonly Navigator _nav;
 
-    /// <summary>Cancels the logcat stream when the tab closes, the selection changes, or the page does.</summary>
-    CancellationTokenSource? _logcat;
-
     /// <summary>Cancels a start, which blocks until the emulator has finished booting.</summary>
     CancellationTokenSource? _starting;
-
-    /// <summary>Every logcat line received, unfiltered — the filters are applied for display only, so
-    /// tightening one and loosening it again doesn't lose history.</summary>
-    readonly List<LogcatLine> _log = [];
 
     public override string Title => "Emulators";
 
@@ -44,6 +37,9 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     /// <summary>Raised when the create form is ready to be shown — the shell opens it as a modal dialog.</summary>
     public event Action? CreateRequested;
+
+    /// <summary>Raised to open a device's debug view — the shell shows it in its own non-blocking window.</summary>
+    public event Action<DebugViewModel>? DebugRequested;
 
     public ObservableCollection<AvdViewModel> Avds { get; } = [];
 
@@ -58,9 +54,20 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection))]
+    [NotifyPropertyChangedFor(nameof(CanEditHardware))]
+    [NotifyPropertyChangedFor(nameof(RamDisplay))]
+    [NotifyPropertyChangedFor(nameof(HeapDisplay))]
+    [NotifyPropertyChangedFor(nameof(CoresDisplay))]
+    [NotifyPropertyChangedFor(nameof(ResolutionDisplay))]
+    [NotifyPropertyChangedFor(nameof(DensityDisplay))]
+    [NotifyPropertyChangedFor(nameof(GpuDisplay))]
+    [NotifyPropertyChangedFor(nameof(ColdBootDisplay))]
     private AvdViewModel? _selected;
 
     public bool HasSelection => Selected is not null;
+
+    /// <summary>Edit mode: the full-content settings editor replaces the list + overview.</summary>
+    [ObservableProperty] private bool _isEditing;
 
     [ObservableProperty] private bool _isRefreshing;
     [ObservableProperty] private bool _isBusy;
@@ -235,6 +242,30 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     /// </summary>
     public bool CanEditHardware => Selected is { IsRunning: false };
 
+    // --- Overview (read-only) ---
+    //
+    // The selected device's saved hardware, formatted for the overview. Read straight off the loaded AVD
+    // rather than the editable text buffer, so entering Edit and backing out without saving never leaves the
+    // overview showing values that were never written.
+
+    AvdHardware? SelectedHardware => Selected?.Avd.Hardware;
+
+    public string RamDisplay => WithUnit(SelectedHardware?.RamMb, " MB");
+    public string HeapDisplay => WithUnit(SelectedHardware?.HeapMb, " MB");
+    public string CoresDisplay => WithUnit(SelectedHardware?.Cores, "");
+    public string DensityDisplay => WithUnit(SelectedHardware?.Density, " dpi");
+
+    public string ResolutionDisplay =>
+        SelectedHardware is { ScreenWidth: { } w, ScreenHeight: { } h } ? $"{w} × {h} px" : "—";
+
+    public string GpuDisplay => SelectedHardware?.GpuMode is { Length: > 0 } gpu ? gpu : "—";
+
+    public string ColdBootDisplay =>
+        SelectedHardware?.ColdBoot == true ? "Always cold boot" : "Uses snapshots when available";
+
+    static string WithUnit(int? value, string unit) =>
+        value is { } n ? n.ToString(CultureInfo.InvariantCulture) + unit : "—";
+
     // --- Configure tab: advanced (any config.ini key) ---
 
     /// <summary>Every config.ini key of the selected AVD, editable. Populated on selection change.</summary>
@@ -243,19 +274,6 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     /// <summary>The config as last read, to diff against on save so only real changes are written.</summary>
     IReadOnlyDictionary<string, string> _configSnapshot =
         new Dictionary<string, string>(StringComparer.Ordinal);
-
-    // --- Debug tab ---
-
-    public ObservableCollection<LogcatLine> Log { get; } = [];
-
-    [ObservableProperty] private bool _isLogging;
-    [ObservableProperty] private string _logSearch = "";
-    [ObservableProperty] private LogLevel _logLevel = LogLevel.Verbose;
-
-    public IReadOnlyList<LogLevel> LogLevels =>
-        [LogLevel.Verbose, LogLevel.Debug, LogLevel.Info, LogLevel.Warn, LogLevel.Error, LogLevel.Fatal];
-
-    public ObservableCollection<DevicePropertyViewModel> DeviceProperties { get; } = [];
 
     /// <summary>Where the last screenshot went, so the message can name it.</summary>
     [ObservableProperty] private string _screenshotPath = "";
@@ -327,11 +345,10 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     partial void OnSelectedChanged(AvdViewModel? value)
     {
-        // A logcat belongs to one device; switching rows must not leave the old stream running.
-        StopLogcat();
-        Log.Clear();
-        DeviceProperties.Clear();
         ScreenshotPath = "";
+
+        // Nothing left to edit if the selection is gone — don't strand the editor over a blank device.
+        if (value is null) IsEditing = false;
 
         // A pending "delete this?" belongs to the row it was opened on. Left up, it would sit there
         // describing the old device while the button deleted the new one.
@@ -340,7 +357,6 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
         LoadHardware(value);
         LoadConfigKeys(value);
-        OnPropertyChanged(nameof(CanEditHardware));
     }
 
     /// <summary>Read the AVD's whole config.ini into the advanced editor, and snapshot it for diffing.</summary>
@@ -756,104 +772,44 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
     }
 
-    // --- Debug tab ---
+    // --- Edit ---
 
+    /// <summary>Open the full-content settings editor for the selected device.</summary>
     [RelayCommand]
-    private async Task StartLogcatAsync()
+    private void BeginEdit()
     {
-        if (Selected is not { Serial: { } serial } || IsLogging) return;
-
-        _logcat = new CancellationTokenSource();
-        var token = _logcat.Token;
-        IsLogging = true;
-
-        var buffer = _services.Settings.Get().LogcatBufferLines;
-
-        // IProgress<T> marshals each line onto the UI thread; the stream itself blocks until cancelled,
-        // so it has to run on a worker. Awaiting it returns here on the UI thread to clear the flag.
-        IProgress<string> sink = new Progress<string>(line => Append(LogcatLine.Parse(line), buffer));
-        try
-        {
-            await Task.Run(() =>
-            {
-                try { _services.Adb.StreamLogcat(serial, sink.Report, token); }
-                catch (OperationCanceledException) { /* the user stopped it */ }
-                catch (Exception ex) { sink.Report($"— logcat stopped: {ex.Message}"); }
-            }, token);
-        }
-        catch (OperationCanceledException) { /* stopping is not a failure */ }
-        finally
-        {
-            IsLogging = false;
-        }
-    }
-
-    [RelayCommand]
-    private void StopLogcat()
-    {
-        _logcat?.Cancel();
-        _logcat = null;
-        IsLogging = false;
-    }
-
-    [RelayCommand]
-    private async Task ClearLogAsync()
-    {
-        _log.Clear();
-        Log.Clear();
-
-        // Also clear the device's own buffer, or a restart replays everything just cleared.
-        if (Selected is { Serial: { } serial })
-        {
-            try { await AppServices.RunAsync(() => _services.Adb.ClearLogcat(serial)); }
-            catch (Exception ex) { Fail($"Cleared the view, but not the device's buffer: {ex.Message}"); }
-        }
-    }
-
-    [RelayCommand]
-    private async Task LoadPropertiesAsync()
-    {
-        if (Selected is not { Serial: { } serial }) return;
-
-        try
-        {
-            var properties = await AppServices.RunAsync(() => _services.Adb.DeviceProperties(serial));
-            DeviceProperties.Clear();
-            foreach (var (name, value) in properties)
-                DeviceProperties.Add(new DevicePropertyViewModel(name, value));
-        }
-        catch (Exception ex)
-        {
-            Fail($"Couldn't read the device properties: {ex.Message}");
-        }
+        if (Selected is null) return;
+        Message = "";
+        IsEditing = true;
     }
 
     /// <summary>
-    /// Add a line to the history and, if it passes the filters, to the view. The history is capped so a
-    /// chatty device can't grow the process without limit.
+    /// Leave the editor. Any unsaved field edits are dropped by re-reading the AVD off disk, so the overview
+    /// — and a later re-open — reflect only what was actually saved.
     /// </summary>
-    void Append(LogcatLine line, int cap)
+    [RelayCommand]
+    private void EndEdit()
     {
-        _log.Add(line);
-        if (_log.Count > cap)
-        {
-            var excess = _log.Count - cap;
-            _log.RemoveRange(0, excess);
-            while (Log.Count > 0 && excess-- > 0) Log.RemoveAt(0);
-        }
-
-        if (line.Matches(LogLevel, LogSearch)) Log.Add(line);
+        IsEditing = false;
+        LoadHardware(Selected);
+        LoadConfigKeys(Selected);
+        Message = "";
     }
 
-    partial void OnLogSearchChanged(string value) => ReapplyLogFilter();
-    partial void OnLogLevelChanged(LogLevel value) => ReapplyLogFilter();
+    // --- Debug ---
 
-    /// <summary>Re-derive the visible log from the full history, so loosening a filter brings lines back.</summary>
-    void ReapplyLogFilter()
+    /// <summary>
+    /// Open the selected device's debug view in its own non-blocking window and start streaming its log. The
+    /// window captures this device's serial, so the main window is free to move on and start others.
+    /// </summary>
+    [RelayCommand]
+    private void OpenDebug()
     {
-        Log.Clear();
-        foreach (var line in _log)
-            if (line.Matches(LogLevel, LogSearch)) Log.Add(line);
+        if (Selected is not { Serial: { Length: > 0 } serial } avd) return;
+
+        var debug = new DebugViewModel(_services, serial, avd.Name);
+        DebugRequested?.Invoke(debug);
+        debug.StartLogcatCommand.Execute(null);
     }
 
     // --- Plumbing ---

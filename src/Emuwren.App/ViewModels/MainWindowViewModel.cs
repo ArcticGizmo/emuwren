@@ -42,6 +42,9 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Raised when the emulator page wants its new-device form shown as a modal dialog.</summary>
     public event Action<EmulatorsViewModel>? CreateAvdRequested;
 
+    /// <summary>Raised when a device's debug view should open in its own non-blocking window.</summary>
+    public event Action<DebugViewModel>? DebugRequested;
+
     /// <summary>Window title for a session: the product name plus the dev badge.</summary>
     public static string TitleFor() => "Emuwren" + AppProfile.DisplaySuffix;
 
@@ -83,9 +86,10 @@ public partial class MainWindowViewModel : ViewModelBase
             if (page is IOperationHost host)
                 host.OperationStarted += modal => OperationStarted?.Invoke(modal);
 
-        // The emulator page raises its create dialog the same way — through the shell, so it needn't know a
-        // window exists.
+        // The emulator page raises its create dialog and debug windows the same way — through the shell, so
+        // it needn't know a window exists.
         emulators.CreateRequested += () => CreateAvdRequested?.Invoke(emulators);
+        emulators.DebugRequested += debug => DebugRequested?.Invoke(debug);
 
         _ = CheckForUpdatesAsync();
     }
