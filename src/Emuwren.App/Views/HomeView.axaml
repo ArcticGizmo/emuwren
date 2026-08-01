@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             xmlns:controls="clr-namespace:Emuwren.App.Controls"
              x:Class="Emuwren.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
 
@@ -37,9 +38,10 @@
 
                                     <!-- The path gets its own line, and the full width of the row rather
                                          than the column the button leaves over: these run past a hundred
-                                         characters, and squeezed inline they wrap into shreds. -->
-                                    <SelectableTextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
-                                                         Text="{Binding Path}" Classes="mono" FontSize="11"
+                                         characters, and squeezed inline they wrap into shreds. CharWrap so
+                                         a long path fills each line instead of stranding "C:" on its own. -->
+                                    <controls:CharWrapTextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                                                         Source="{Binding Path}" Classes="mono" FontSize="11"
                                                          Foreground="{StaticResource MutedBrush}"
                                                          TextWrapping="Wrap" Margin="0,3,0,0"
                                                          IsVisible="{Binding HasPath}" />
