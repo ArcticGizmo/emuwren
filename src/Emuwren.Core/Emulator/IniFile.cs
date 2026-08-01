@@ -71,6 +71,22 @@ public sealed class IniFile
         _lines.Add($"{key}={value}");
     }
 
+    /// <summary>
+    /// Comment out <paramref name="key"/> in place: the line becomes <c>#key=value</c>, so the emulator
+    /// ignores it but the value is kept for reference and easy hand-restoring. A no-op if the key isn't
+    /// present as a live line (already commented, or never there).
+    /// </summary>
+    public void Comment(string key)
+    {
+        for (var i = 0; i < _lines.Count; i++)
+        {
+            if (SplitKey(_lines[i]) is not { } found || !Same(found.Key, key)) continue;
+
+            _lines[i] = "#" + _lines[i];
+            return;
+        }
+    }
+
     /// <summary>The file's text, with a trailing newline.</summary>
     public string ToText()
     {

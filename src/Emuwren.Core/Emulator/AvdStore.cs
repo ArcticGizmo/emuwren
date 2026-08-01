@@ -121,9 +121,10 @@ public sealed class AvdStore
 
     /// <summary>
     /// Apply arbitrary <c>config.ini</c> changes to a stopped AVD — the "edit any setting" escape hatch
-    /// behind the Configure tab's advanced editor. Upserts set or add a key; removals delete one. Everything
-    /// goes through <see cref="IniFile"/>, so keys Emuwren didn't touch, comments and blank lines all
-    /// survive, and the original is backed up first.
+    /// behind the advanced editor. Upserts set or add a key; a null/blank value <b>comments the key out</b>
+    /// rather than deleting it, so its value survives as <c>#key=value</c> and can be restored by hand.
+    /// Everything goes through <see cref="IniFile"/>, so keys Emuwren didn't touch, comments and blank lines
+    /// all survive, and the original is backed up first.
     /// </summary>
     /// <exception cref="InvalidOperationException">The AVD or its config file is missing.</exception>
     public void SaveConfig(
@@ -139,7 +140,10 @@ public sealed class AvdStore
 
         var config = IniFile.Parse(File.ReadAllText(configPath));
         foreach (var (key, value) in changes)
-            config.Set(key, string.IsNullOrEmpty(value) ? null : value); // null/blank removes the key
+            if (string.IsNullOrEmpty(value))
+                config.Comment(key); // a removed key is commented out, not deleted — its value is kept
+            else
+                config.Set(key, value);
 
         BackUp(configPath);
         File.WriteAllText(configPath, config.ToText());

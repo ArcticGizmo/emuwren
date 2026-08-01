@@ -87,7 +87,7 @@ internal static class HeadlessRenderer
                         // The editor, full-content. BeginEdit only flips a flag — no I/O, no mutation.
                         detail.BeginEditCommand.Execute(null);
                         Capture(vm, Path.Combine(outDir, "main_emulators_edit.png"));
-                        detail.EndEditCommand.Execute(null);
+                        detail.CancelEditCommand.Execute(null);
                     }
 
                     // A second SDK frame showing system images: the one category the per-API split exists

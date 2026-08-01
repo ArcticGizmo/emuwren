@@ -316,22 +316,27 @@ public class AvdStoreTests
     // --- SaveConfig (the "any key" editor) ---
 
     [Fact]
-    public void SaveConfig_upserts_and_removes_keys()
+    public void SaveConfig_upserts_and_comments_out_keys()
     {
         using var home = new TempAvdHome();
         home.Add("phone");
 
+        var before = IniFile.Parse(File.ReadAllText(home.ConfigPath("phone"))).Get("hw.gpu.mode");
+
         home.Store.SaveConfig("phone", new Dictionary<string, string?>
         {
-            ["hw.ramSize"] = "4096",   // change
-            ["new.key"] = "value",     // add
-            ["hw.gpu.mode"] = null,     // remove
+            ["hw.ramSize"] = "4096",    // change
+            ["new.key"] = "value",      // add
+            ["hw.gpu.mode"] = null,     // comment out
         });
 
-        var config = IniFile.Parse(File.ReadAllText(home.ConfigPath("phone")));
+        var text = File.ReadAllText(home.ConfigPath("phone"));
+        var config = IniFile.Parse(text);
         Assert.Equal("4096", config.Get("hw.ramSize"));
         Assert.Equal("value", config.Get("new.key"));
+        // Commented out rather than deleted — no longer a live key, but its value survives in the file.
         Assert.Null(config.Get("hw.gpu.mode"));
+        Assert.Contains($"#hw.gpu.mode={before}", text);
     }
 
     [Fact]

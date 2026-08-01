@@ -289,7 +289,7 @@ public class EmulatorsViewModelTests
     }
 
     [Fact]
-    public async Task Removing_a_config_row_deletes_the_key_on_save()
+    public async Task Removing_a_config_row_comments_the_key_out_on_save()
     {
         var (vm, _, home, store) = Build();
         using (home)
@@ -299,11 +299,17 @@ public class EmulatorsViewModelTests
             await Select(vm, "medium_phone");
 
             var gpu = vm.ConfigKeys.First(e => e.Name == "hw.gpu.mode");
+            var value = gpu.Value;
             vm.RemoveConfigKeyCommand.Execute(gpu);
             await vm.SaveConfigCommand.ExecuteAsync(null);
 
-            var config = IniFile.Parse(File.ReadAllText(home.ConfigPath("medium_phone")));
+            var text = File.ReadAllText(home.ConfigPath("medium_phone"));
+            var config = IniFile.Parse(text);
+
+            // No longer a live key…
             Assert.Null(config.Get("hw.gpu.mode"));
+            // …but its value is kept as a comment rather than deleted.
+            Assert.Contains($"#hw.gpu.mode={value}", text);
         }
     }
 }

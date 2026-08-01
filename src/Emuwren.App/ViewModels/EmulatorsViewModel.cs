@@ -752,7 +752,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
                 changes[key] = value;
         foreach (var key in _configSnapshot.Keys)
             if (!desired.ContainsKey(key))
-                changes[key] = null; // removed row → delete the key
+                changes[key] = null; // removed row → comment the key out (AvdStore.SaveConfig keeps its value)
 
         if (changes.Count == 0)
         {
@@ -783,12 +783,20 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         IsEditing = true;
     }
 
+    /// <summary>Leave the editor, keeping whatever the Save buttons already wrote to disk.</summary>
+    [RelayCommand]
+    private void DoneEdit()
+    {
+        IsEditing = false;
+        Message = "";
+    }
+
     /// <summary>
-    /// Leave the editor. Any unsaved field edits are dropped by re-reading the AVD off disk, so the overview
-    /// — and a later re-open — reflect only what was actually saved.
+    /// Leave the editor and discard any unsaved field edits, re-reading the AVD off disk so a later re-open
+    /// starts clean.
     /// </summary>
     [RelayCommand]
-    private void EndEdit()
+    private void CancelEdit()
     {
         IsEditing = false;
         LoadHardware(Selected);

@@ -11,35 +11,39 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid Margin="32,28,32,24" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
+    <Grid Margin="32,28,32,24" RowDefinitions="Auto,*,Auto" RowSpacing="14">
 
-        <!-- Header -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-            <StackPanel Grid.Column="0" Spacing="3">
-                <TextBlock Classes="pagetitle" Text="Emulators" />
-                <TextBlock Classes="help" Text="{Binding Summary}" />
-            </StackPanel>
-            <Button Grid.Column="1" Classes="secondary" Content="New device…" VerticalAlignment="Top"
-                    Command="{Binding BeginCreateCommand}" IsEnabled="{Binding !IsBusy}" />
-            <Button Grid.Column="2" Classes="secondary" Content="Refresh" VerticalAlignment="Top"
-                    Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsRefreshing}" />
-        </Grid>
+        <!-- Page header + adb banner. Hidden while editing so the editor takes the full height. -->
+        <StackPanel Grid.Row="0" Spacing="14" IsVisible="{Binding !IsEditing}">
 
-        <!-- adb server state. Worth showing because a stray server holds platform-tools open, which blocks
-             updating or deleting the SDK — and almost every adb command starts one without saying so. -->
-        <Border Grid.Row="1" IsVisible="{Binding AdbServerRunning}"
-                Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="12,7"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                HorizontalAlignment="Left">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="{Binding AdbServerText}" Classes="help" VerticalAlignment="Center" />
-                <Button Classes="secondary" Content="Stop it" Padding="10,3" FontSize="11"
-                        Command="{Binding StopAdbServerCommand}" IsEnabled="{Binding !IsBusy}" />
-            </StackPanel>
-        </Border>
+            <!-- Header -->
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Classes="pagetitle" Text="Emulators" />
+                    <TextBlock Classes="help" Text="{Binding Summary}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="secondary" Content="New device…" VerticalAlignment="Top"
+                        Command="{Binding BeginCreateCommand}" IsEnabled="{Binding !IsBusy}" />
+                <Button Grid.Column="2" Classes="secondary" Content="Refresh" VerticalAlignment="Top"
+                        Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsRefreshing}" />
+            </Grid>
+
+            <!-- adb server state. Worth showing because a stray server holds platform-tools open, which
+                 blocks updating or deleting the SDK — and almost every adb command starts one silently. -->
+            <Border IsVisible="{Binding AdbServerRunning}"
+                    Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="12,7"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{Binding AdbServerText}" Classes="help" VerticalAlignment="Center" />
+                    <Button Classes="secondary" Content="Stop it" Padding="10,3" FontSize="11"
+                            Command="{Binding StopAdbServerCommand}" IsEnabled="{Binding !IsBusy}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
 
         <!-- Browse (list + overview) or Edit (full-content settings editor). -->
-        <Panel Grid.Row="2">
+        <Panel Grid.Row="1">
 
         <Grid IsVisible="{Binding !IsEditing}" ColumnDefinitions="300,*" ColumnSpacing="14">
 
@@ -220,8 +224,12 @@
                         <TextBlock Classes="help"
                                    Text="Written straight into this AVD's config.ini. Only the keys you change are touched — cameras, sensors and the SD card are left alone, and the original is kept as config.ini.emuwren.bak." />
                     </StackPanel>
-                    <Button Grid.Column="1" Classes="secondary" Content="Done" VerticalAlignment="Top"
-                            Command="{Binding EndEditCommand}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                        <Button Classes="secondary" Content="Cancel"
+                                Command="{Binding CancelEditCommand}" />
+                        <Button Classes="primary" Content="Done"
+                                Command="{Binding DoneEditCommand}" />
+                    </StackPanel>
                 </Grid>
 
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,16,0,0">
@@ -274,8 +282,6 @@
                                     IsEnabled="{Binding CanEditHardware}">
                             <Button Classes="primary" Content="Save hardware"
                                     Command="{Binding SaveHardwareCommand}" />
-                            <Button Classes="secondary" Content="Revert"
-                                    Command="{Binding RevertHardwareCommand}" />
                         </StackPanel>
 
                         <!-- The "any setting" escape hatch: every config.ini key, edited surgically. -->
@@ -283,7 +289,7 @@
                                   IsEnabled="{Binding CanEditHardware}">
                             <StackPanel Spacing="10" Margin="0,10,0,0">
                                 <TextBlock Classes="help"
-                                           Text="Every key in this AVD's config.ini. Edit a value, add a key, or remove one — the write is surgical, so comments and untouched keys survive, and the original is kept as config.ini.emuwren.bak." />
+                                           Text="Every key in this AVD's config.ini. Edit a value, add a key, or comment one out — commenting keeps its value in the file as “#key=value” rather than deleting it. The write is surgical, so untouched keys and existing comments survive, and the original is kept as config.ini.emuwren.bak." />
                                 <ItemsControl ItemsSource="{Binding ConfigKeys}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ConfigEntryViewModel">
@@ -297,7 +303,8 @@
                                                          Classes="mono" FontSize="12"
                                                          PlaceholderText="value" />
                                                 <Button Grid.Column="2" Classes="secondary"
-                                                        Content="✕" Padding="10,6"
+                                                        Content="Comment out" Padding="10,6" FontSize="12"
+                                                        ToolTip.Tip="Comment this key out — kept in the file as “#key=value”, not deleted"
                                                         Command="{Binding $parent[ItemsControl].DataContext.RemoveConfigKeyCommand}"
                                                         CommandParameter="{Binding}" />
                                             </Grid>
@@ -320,7 +327,7 @@
         </Panel>
 
         <!-- Status message. The new-device form now lives in its own modal (CreateAvdWindow). -->
-        <TextBlock Grid.Row="3" Classes="status" Classes.err="{Binding MessageIsError}"
+        <TextBlock Grid.Row="2" Classes="status" Classes.err="{Binding MessageIsError}"
                    Classes.ok="{Binding !MessageIsError}"
                    Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
                    IsVisible="{Binding HasMessage}" />

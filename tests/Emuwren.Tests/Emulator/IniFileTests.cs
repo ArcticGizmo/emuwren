@@ -125,6 +125,32 @@ public class IniFileTests
     }
 
     [Fact]
+    public void Commenting_a_key_out_keeps_its_value_but_drops_it_from_the_keys()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        ini.Comment("hw.ramSize");
+
+        // No longer a live key…
+        Assert.Null(ini.Get("hw.ramSize"));
+        Assert.DoesNotContain("hw.ramSize", ini.Keys);
+        // …but the line — value and all — is kept, commented.
+        Assert.Contains("#hw.ramSize=2048", ini.ToText());
+    }
+
+    [Fact]
+    public void Commenting_a_key_that_isnt_there_is_a_no_op()
+    {
+        var text = Sample.ReplaceLineEndings() + Environment.NewLine;
+        var ini = IniFile.Parse(text);
+
+        ini.Comment("not.a.key");
+
+        Assert.Equal(7, ini.Keys.Count);
+        Assert.Equal(text, ini.ToText()); // untouched, byte for byte
+    }
+
+    [Fact]
     public void A_round_trip_with_no_edits_is_byte_identical()
     {
         var text = Sample.ReplaceLineEndings() + Environment.NewLine;
