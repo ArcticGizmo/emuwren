@@ -84,6 +84,13 @@ internal static class HeadlessRenderer
                             CaptureTab(vm, 1, Path.Combine(outDir, "main_emulators_delete.png"));
                             tabbed.IsConfirmingDelete = false;
                         }
+
+                        // The create form open, listing the installed images and the curated devices.
+                        // BeginCreate only reads (a disk scan of system-images) — it writes nothing.
+                        tabbed.BeginCreateCommand.Execute(null);
+                        PumpUntil(() => tabbed.Images.Count > 0, timeoutMs: 5_000);
+                        CaptureTab(vm, 0, Path.Combine(outDir, "main_emulators_create.png"));
+                        tabbed.CancelCreateCommand.Execute(null);
                     }
 
                     // A second SDK frame showing system images: the one category the per-API split exists
@@ -164,23 +171,20 @@ internal static class HeadlessRenderer
     }
 
     /// <summary>
-    /// Creating an AVD, mid-download. The case worth capturing: <c>emulator create</c> takes a profile and
-    /// picks the system image itself, so the echoed command and the fetch it kicks off are the only way a
-    /// user sees what was decided for them.
+    /// Creating an AVD. Emuwren synthesises the device from a chosen form factor and system image, so the
+    /// checklist reports what it's writing and then confirms the device it read back off disk.
     /// </summary>
     static void RenderCreateAvdModal(string outDir)
     {
-        const string profile = "medium_phone";
-        var progress = new OperationProgressViewModel($"Creating an AVD from “{profile}”");
-        progress.Load(Core.Emulator.EmulatorService.PlanCreate(profile));
+        const string name = "pixel_api36";
+        var progress = new OperationProgressViewModel($"Creating an AVD called “{name}”");
+        progress.Load(Core.Emulator.EmulatorService.PlanCreate(name));
         progress.Apply(new(Core.Emulator.EmulatorService.StepCreate, OperationStepState.Running));
 
         foreach (var line in new[]
                  {
-                     "> android emulator create medium_phone",
-                     "Resolving system image for profile “medium_phone”",
-                     "Downloading system-images;android-36;google_apis_playstore;x86_64",
-                     "  [============>                  ] 41%",
+                     "Creating “pixel_api36” — Phone · Medium, API 36 · Google Play · x86_64.",
+                     "Writing config.ini and the pointer file…",
                  })
             progress.Apply(new(Core.Emulator.EmulatorService.StepCreate, OperationStepState.Running) { Output = line });
 

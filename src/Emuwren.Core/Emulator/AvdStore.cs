@@ -115,13 +115,138 @@ public sealed class AvdStore
         var config = IniFile.Parse(File.ReadAllText(configPath));
         hardware.ApplyTo(config);
 
-        // Keep one backup beside the file. Hand-editing an AVD's config is the sort of thing you want to be
-        // able to undo, and the emulator ignores the .bak.
-        var backup = configPath + ".emuwren.bak";
-        try { File.Copy(configPath, backup, overwrite: true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort */ }
-
+        BackUp(configPath);
         File.WriteAllText(configPath, config.ToText());
+    }
+
+    /// <summary>
+    /// Apply arbitrary <c>config.ini</c> changes to a stopped AVD — the "edit any setting" escape hatch
+    /// behind the Configure tab's advanced editor. Upserts set or add a key; removals delete one. Everything
+    /// goes through <see cref="IniFile"/>, so keys Emuwren didn't touch, comments and blank lines all
+    /// survive, and the original is backed up first.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The AVD or its config file is missing.</exception>
+    public void SaveConfig(
+        string name,
+        IReadOnlyDictionary<string, string?> changes)
+    {
+        if (Load(name) is not { } avd)
+            throw new InvalidOperationException($"There's no AVD called “{name}”.");
+
+        var configPath = Path.Combine(avd.Directory, "config.ini");
+        if (!File.Exists(configPath))
+            throw new InvalidOperationException($"“{name}” has no config.ini at {avd.Directory}.");
+
+        var config = IniFile.Parse(File.ReadAllText(configPath));
+        foreach (var (key, value) in changes)
+            config.Set(key, string.IsNullOrEmpty(value) ? null : value); // null/blank removes the key
+
+        BackUp(configPath);
+        File.WriteAllText(configPath, config.ToText());
+    }
+
+    /// <summary>
+    /// Synthesise a new AVD from a blueprint: write the <c>&lt;name&gt;.avd\config.ini</c> and its
+    /// <c>&lt;name&gt;.ini</c> pointer, then confirm it by reading it back. No tool is involved — the Android
+    /// CLI can't create with this much control and there's no <c>avdmanager</c> to lean on — so this is pure
+    /// disk I/O, and success is judged by <see cref="Load"/> returning the device, not by any exit code.
+    /// </summary>
+    /// <returns>The AVD as read back off disk.</returns>
+    /// <exception cref="ArgumentException">The blueprint is invalid.</exception>
+    /// <exception cref="InvalidOperationException">An AVD of that name already exists, or the write didn't
+    /// produce a readable device.</exception>
+    public AvdInfo Create(AvdBlueprint blueprint)
+    {
+        blueprint.Validate();
+
+        var name = blueprint.Name;
+        if (File.Exists(PointerPath(name)) || Directory.Exists(ConfigDirectory(name)))
+            throw new InvalidOperationException($"An AVD called “{name}” already exists.");
+
+        var config = BuildConfig(blueprint);
+        var directory = ConfigDirectory(name);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "config.ini"), config);
+
+        File.WriteAllText(PointerPath(name),
+            $"avd.ini.encoding=UTF-8{Environment.NewLine}" +
+            $"path={directory}{Environment.NewLine}" +
+            $"path.rel=avd/{name}.avd{Environment.NewLine}" +
+            $"target={blueprint.Image.Target}{Environment.NewLine}");
+
+        return Load(name)
+            ?? throw new InvalidOperationException(
+                $"Wrote “{name}” but couldn't read it back from {directory}.");
+    }
+
+    /// <summary>
+    /// Assemble a new AVD's <c>config.ini</c> text: the device's hardware seed, the fixed identity keys, the
+    /// image facets, then any resource and raw overrides — with later layers winning. Keys are written in
+    /// ordinal order, which is how the emulator writes them, so the file reads like a real one.
+    /// </summary>
+    static string BuildConfig(AvdBlueprint blueprint)
+    {
+        var image = blueprint.Image;
+        var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var (key, value) in blueprint.Device.Seed()) values[key] = value;
+
+        values["AvdId"] = blueprint.Name;
+        values["avd.ini.displayname"] = blueprint.EffectiveDisplayName;
+        values["avd.ini.encoding"] = "UTF-8";
+
+        values["abi.type"] = image.Abi;
+        values["hw.cpu.arch"] = image.CpuArch;
+        values["image.sysdir.1"] = image.SysDir;
+        values["tag.id"] = image.Variant;
+        values["tag.ids"] = image.Variant;
+        values["tag.display"] = image.TagDisplay;
+        values["tag.displaynames"] = image.TagDisplay;
+        values["PlayStore.enabled"] = image.PlayStore ? "true" : "false";
+        values["target"] = image.Target;
+
+        if (blueprint.RamMb is { } ram) values[AvdHardware.RamKey] = Int(ram);
+        if (blueprint.HeapMb is { } heap) values[AvdHardware.HeapKey] = Int(heap);
+        if (blueprint.Cores is { } cores) values[AvdHardware.CoresKey] = Int(cores);
+
+        if (blueprint.Extra is { } extra)
+            foreach (var (key, value) in extra) values[key] = value;
+
+        return string.Concat(values.Select(kv => $"{kv.Key}={kv.Value}{Environment.NewLine}"));
+    }
+
+    static string Int(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Copy a config.ini to a <c>.emuwren.bak</c> beside it before overwriting — hand-editing an AVD's config
+    /// is exactly the sort of thing you want to be able to undo, and the emulator ignores the backup.
+    /// </summary>
+    static void BackUp(string configPath)
+    {
+        try { File.Copy(configPath, configPath + ".emuwren.bak", overwrite: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort */ }
+    }
+
+    /// <summary>
+    /// Every <c>config.ini</c> key/value for an AVD, in file order — what the Configure tab's advanced
+    /// editor lists. Empty when the AVD or its config can't be read.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, string>> ReadConfig(string name)
+    {
+        if (Load(name) is not { } avd) return [];
+
+        var configPath = Path.Combine(avd.Directory, "config.ini");
+        if (!File.Exists(configPath)) return [];
+
+        try
+        {
+            var config = IniFile.Parse(File.ReadAllText(configPath));
+            return config.Keys.Select(k => new KeyValuePair<string, string>(k, config.Get(k) ?? "")).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     /// <summary>The <c>&lt;name&gt;.ini</c> pointer file.</summary>

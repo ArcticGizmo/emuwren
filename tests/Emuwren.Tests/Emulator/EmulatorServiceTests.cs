@@ -124,97 +124,64 @@ public class EmulatorServiceTests
         Assert.Equal("deleted_device", stray.AvdName);
     }
 
-    // --- Profiles ---
-
-    [Fact]
-    public void Reads_the_device_profiles()
-    {
-        using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        process.Responds((exe, args) => exe == CliExe && args.Contains("--list-profiles")
-            ? new ProcessResult("", [], 0,
-                "large_desktop\nmedium_desktop\nmedium_phone\nmedium_tablet\nsmall_desktop\nsmall_phone\n", "")
-            : null);
-
-        var profiles = service.Profiles();
-
-        Assert.Equal(6, profiles.Count);
-        Assert.Contains("medium_phone", profiles);
-        Assert.Equal("emulator create --list-profiles", process.Calls[0].ArgLine);
-    }
-
-    [Fact]
-    public void A_usage_banner_is_not_mistaken_for_a_profile()
-    {
-        using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        process.Returns("Usage: android emulator create [-h] <profile>\nmedium_phone\n", "--list-profiles");
-
-        Assert.Equal(["medium_phone"], service.Profiles());
-    }
-
-    // --- Create ---
-
-    [Fact]
-    public void Creating_verifies_against_the_disk_and_reports_the_name_that_appeared()
-    {
-        using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        // The CLI derives the name from the profile and doesn't say what it chose, so the disk decides.
-        process.Responds((exe, args) =>
-        {
-            if (exe != CliExe || !args.Contains("create")) return null;
-            home.Add("medium_phone");
-            return new ProcessResult("", [], 0, "Created.\n", "");
-        });
-
-        Assert.Equal("medium_phone", service.Create("medium_phone"));
-    }
-
-    [Fact]
-    public void Creating_something_that_already_exists_is_not_a_failure()
-    {
-        using var home = new TempAvdHome();
-        home.Add("medium_phone");
-        var (service, _) = Build(home);
-
-        Assert.Equal("medium_phone", service.Create("medium_phone"));
-    }
-
-    [Fact]
-    public void Creating_reports_a_real_diagnostic()
-    {
-        using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        process.Default = new ProcessResult("", [], 0, "", "Error: no system image for that profile\n");
-
-        var ex = Assert.Throws<InvalidOperationException>(() => service.Create("medium_phone"));
-        Assert.Contains("no system image", ex.Message);
-    }
-
-    [Fact]
-    public void Creating_that_produced_nothing_on_disk_is_reported_as_failed()
-    {
-        using var home = new TempAvdHome();
-        var (service, _) = Build(home);
-
-        var ex = Assert.Throws<InvalidOperationException>(() => service.Create("medium_phone"));
-        Assert.Contains("no new AVD appeared", ex.Message);
-    }
-
-    // --- What create reports while it runs ---
+    // --- Create (synthesised from a blueprint) ---
     //
-    // `emulator create` takes a profile and nothing else — no API level, no variant, no ABI — and will
-    // download a system image it hasn't got. Without a checklist that's a silent multi-minute wait.
+    // Emuwren writes the AVD's files itself: the Android CLI can only create from a profile, and there is no
+    // avdmanager here. So a create is pure disk I/O through the store — no process is shelled out at all.
+
+    static AvdBlueprint Blueprint(
+        string name = "test_avd",
+        string image = "system-images/android-36/google_apis_playstore/x86_64",
+        string device = "medium_phone",
+        int? ram = null)
+        => new(name, null, DeviceProfiles.ById(device)!, SystemImage.FromPath(image)!, RamMb: ram);
+
+    [Fact]
+    public void Creating_writes_the_avd_and_reads_it_back_without_shelling_out()
+    {
+        using var home = new TempAvdHome();
+        var (service, process) = Build(home);
+
+        var name = service.Create(Blueprint("pixel_api36", ram: 4096));
+
+        Assert.Equal("pixel_api36", name);
+        var created = home.Store.Load("pixel_api36");
+        Assert.NotNull(created);
+        Assert.Equal(4096, created!.Hardware.RamMb);
+        Assert.Equal("system-images/android-36/google_apis_playstore/x86_64/", created.SystemImage);
+        // No tool is involved in a create — not emulator create, not anything.
+        Assert.DoesNotContain(process.Calls, c => c.ArgLine.Contains("create"));
+    }
+
+    [Fact]
+    public void Creating_a_name_that_already_exists_is_refused()
+    {
+        using var home = new TempAvdHome();
+        home.Add("test_avd");
+        var (service, _) = Build(home);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => service.Create(Blueprint("test_avd")));
+        Assert.Contains("already exists", ex.Message);
+    }
+
+    [Fact]
+    public void An_invalid_name_is_rejected_before_anything_is_written()
+    {
+        using var home = new TempAvdHome();
+        var (service, _) = Build(home);
+
+        Assert.Throws<ArgumentException>(() => service.Create(Blueprint("no spaces allowed")));
+        Assert.Empty(home.Store.List());
+    }
 
     /// <summary>Run a create against <paramref name="home"/>, collecting every progress report.</summary>
     static (string? Created, Exception? Failed, IReadOnlyList<OperationStepProgress> Reported) CreateReporting(
-        EmulatorService service, string profile = "medium_phone")
+        EmulatorService service, AvdBlueprint blueprint)
     {
         var progress = new RecordingProgress<OperationStepProgress>();
         try
         {
-            return (service.Create(profile, progress), null, progress.Reports);
+            return (service.Create(blueprint, progress), null, progress.Reports);
         }
         catch (Exception ex)
         {
@@ -222,48 +189,18 @@ public class EmulatorServiceTests
         }
     }
 
-    static IEnumerable<string> OutputFor(IReadOnlyList<OperationStepProgress> reported, string step)
-        => reported.Where(r => r.StepId == step && r.Output is not null).Select(r => r.Output!);
-
     static OperationStepProgress Settled(IReadOnlyList<OperationStepProgress> reported, string step)
         => reported.Last(r => r.StepId == step && r.Output is null && r.State != OperationStepState.Running);
 
     [Fact]
-    public void Creating_echoes_the_command_before_its_output()
+    public void Creating_reports_the_device_it_read_back()
     {
         using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        process.Responds((exe, args) =>
-        {
-            if (exe != CliExe || !args.Contains("create")) return null;
-            home.Add("medium_phone");
-            return new ProcessResult("", [], 0, "Downloading system image…\nDone.\n", "");
-        });
+        var (service, _) = Build(home);
 
-        var (_, _, reported) = CreateReporting(service);
-        var output = OutputFor(reported, EmulatorService.StepCreate).ToArray();
+        var (created, _, reported) = CreateReporting(service, Blueprint("test_avd"));
 
-        // The command first, so the output underneath it is attributable.
-        Assert.Equal("> android emulator create medium_phone", output[0]);
-        Assert.Contains("Downloading system image…", output);
-    }
-
-    [Fact]
-    public void Creating_reports_which_system_image_it_chose()
-    {
-        // The whole reason this matters: the choice is made for you, so it has to be read back and shown.
-        using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        process.Responds((exe, args) =>
-        {
-            if (exe != CliExe || !args.Contains("create")) return null;
-            home.Add("medium_phone");
-            return new ProcessResult("", [], 0, "Created.\n", "");
-        });
-
-        var (created, _, reported) = CreateReporting(service);
-
-        Assert.Equal("medium_phone", created);
+        Assert.Equal("test_avd", created);
         var verify = Settled(reported, EmulatorService.StepCreateVerify);
         Assert.Equal(OperationStepState.Done, verify.State);
         Assert.Contains("API 36", verify.Detail);
@@ -275,10 +212,10 @@ public class EmulatorServiceTests
     public void A_failed_create_settles_both_rows_rather_than_leaving_one_spinning()
     {
         using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        process.Default = new ProcessResult("", [], 0, "", "Error: no system image for that profile\n");
+        home.Add("test_avd"); // force a duplicate-name failure
+        var (service, _) = Build(home);
 
-        var (_, failed, reported) = CreateReporting(service);
+        var (_, failed, reported) = CreateReporting(service, Blueprint("test_avd"));
 
         Assert.NotNull(failed);
         Assert.Equal(OperationStepState.Error, Settled(reported, EmulatorService.StepCreate).State);
@@ -287,34 +224,13 @@ public class EmulatorServiceTests
     }
 
     [Fact]
-    public void Recreating_an_existing_avd_settles_as_a_warning_not_a_success()
-    {
-        using var home = new TempAvdHome();
-        home.Add("medium_phone");
-        var (service, _) = Build(home);
-
-        var (created, _, reported) = CreateReporting(service);
-
-        Assert.Equal("medium_phone", created);
-        var verify = Settled(reported, EmulatorService.StepCreateVerify);
-        Assert.Equal(OperationStepState.Warning, verify.State);
-        Assert.Equal("already existed", verify.Detail);
-    }
-
-    [Fact]
     public void The_create_plan_covers_every_step_the_run_reports()
     {
         using var home = new TempAvdHome();
-        var (service, process) = Build(home);
-        process.Responds((exe, args) =>
-        {
-            if (exe != CliExe || !args.Contains("create")) return null;
-            home.Add("medium_phone");
-            return new ProcessResult("", [], 0, "Created.\n", "");
-        });
+        var (service, _) = Build(home);
 
-        var (_, _, reported) = CreateReporting(service);
-        var planned = EmulatorService.PlanCreate("medium_phone").Select(s => s.Id).ToHashSet();
+        var (_, _, reported) = CreateReporting(service, Blueprint("test_avd"));
+        var planned = EmulatorService.PlanCreate("test_avd").Select(s => s.Id).ToHashSet();
 
         // A report against an unplanned id would never appear in the window.
         Assert.All(reported, r => Assert.Contains(r.StepId, planned));

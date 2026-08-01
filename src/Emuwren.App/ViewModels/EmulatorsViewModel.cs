@@ -47,7 +47,11 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     /// <summary>Emulators adb sees that aren't a known AVD — started outside Emuwren, or since deleted.</summary>
     public ObservableCollection<string> Strays { get; } = [];
 
-    public ObservableCollection<string> Profiles { get; } = [];
+    /// <summary>The curated form factors a new AVD can be built on — static, no I/O.</summary>
+    public IReadOnlyList<DeviceProfile> Devices { get; } = DeviceProfiles.All;
+
+    /// <summary>The system images installed under the SDK root, loaded when the create form opens.</summary>
+    public ObservableCollection<SystemImage> Images { get; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection))]
@@ -95,7 +99,19 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     // --- Create ---
 
     [ObservableProperty] private bool _isCreating;
-    [ObservableProperty] private string? _newProfile;
+    [ObservableProperty] private string _newName = "";
+    [ObservableProperty] private string _newDisplayName = "";
+
+    [ObservableProperty] private DeviceProfile? _selectedDevice;
+    [ObservableProperty] private SystemImage? _selectedImage;
+
+    [ObservableProperty] private string _newRamText = "";
+    [ObservableProperty] private string _newHeapText = "";
+    [ObservableProperty] private string _newCoresText = "";
+
+    /// <summary>False when no system image is installed — creation can't proceed, so the form says so and
+    /// points at the SDK page instead of offering a dead Create button.</summary>
+    [ObservableProperty] private bool _hasImages;
 
     // --- Configure tab (bound as text so partial input doesn't fight the user) ---
 
@@ -115,6 +131,15 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     /// and writes its own derived files, so editing underneath a running instance is ignored at best.
     /// </summary>
     public bool CanEditHardware => Selected is { IsRunning: false };
+
+    // --- Configure tab: advanced (any config.ini key) ---
+
+    /// <summary>Every config.ini key of the selected AVD, editable. Populated on selection change.</summary>
+    public ObservableCollection<ConfigEntryViewModel> ConfigKeys { get; } = [];
+
+    /// <summary>The config as last read, to diff against on save so only real changes are written.</summary>
+    IReadOnlyDictionary<string, string> _configSnapshot =
+        new Dictionary<string, string>(StringComparer.Ordinal);
 
     // --- Debug tab ---
 
@@ -211,7 +236,26 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         _pendingDelete = null;
 
         LoadHardware(value);
+        LoadConfigKeys(value);
         OnPropertyChanged(nameof(CanEditHardware));
+    }
+
+    /// <summary>Read the AVD's whole config.ini into the advanced editor, and snapshot it for diffing.</summary>
+    void LoadConfigKeys(AvdViewModel? avd)
+    {
+        ConfigKeys.Clear();
+        if (avd is null)
+        {
+            _configSnapshot = new Dictionary<string, string>(StringComparer.Ordinal);
+            return;
+        }
+
+        // A config.ini is a few KB — a synchronous read here (like reading Hardware off the loaded AvdInfo)
+        // keeps selection instant without a round-trip.
+        var entries = _services.Emulators.Store.ReadConfig(avd.Name);
+        _configSnapshot = entries.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
+        foreach (var e in entries)
+            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value) { IsExisting = true });
     }
 
     void LoadHardware(AvdViewModel? avd)
@@ -235,53 +279,95 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         Message = "";
         IsCreating = true;
 
-        if (Profiles.Count > 0) return;
         try
         {
-            var profiles = await AppServices.RunAsync(() => _services.Emulators.Profiles());
-            Profiles.Clear();
-            foreach (var profile in profiles) Profiles.Add(profile);
-            NewProfile ??= Profiles.FirstOrDefault();
-        }
-        catch (AndroidCliMissingException)
-        {
-            IsCreating = false;
-            Fail("The Android CLI isn't installed. Install it from Home first.");
+            // The device list is static; only the installed images need a disk scan.
+            var images = await AppServices.RunAsync(() => _services.Emulators.SystemImages());
+            Images.Clear();
+            foreach (var image in images) Images.Add(image);
+            HasImages = Images.Count > 0;
+
+            // Records compare by value, so a re-scan keeps the current selection if it's still installed.
+            SelectedImage ??= Images.FirstOrDefault();
+            SelectedDevice ??= Devices.FirstOrDefault(d => d.Id == "medium_phone") ?? Devices.FirstOrDefault();
+            if (NewName.Length == 0) NewName = SuggestName();
         }
         catch (Exception ex)
         {
-            Fail($"Couldn't read the device profiles: {ex.Message}");
+            Fail($"Couldn't read the installed system images: {ex.Message}");
         }
     }
 
     [RelayCommand]
     private void CancelCreate() => IsCreating = false;
 
+    /// <summary>Prefill the resource fields from the device's defaults when the form's device changes.</summary>
+    partial void OnSelectedDeviceChanged(DeviceProfile? value)
+    {
+        if (value is null) return;
+        NewRamText = value.RamMb.ToString(CultureInfo.InvariantCulture);
+        NewHeapText = value.HeapMb.ToString(CultureInfo.InvariantCulture);
+        NewCoresText = value.Cores.ToString(CultureInfo.InvariantCulture);
+        if (NewName.Length == 0) NewName = SuggestName();
+    }
+
+    /// <summary>A first-guess name: the device id and the image's API, e.g. <c>medium_phone_api36</c>.</summary>
+    string SuggestName()
+    {
+        var device = SelectedDevice?.Id ?? "avd";
+        var api = SelectedImage?.ApiLabel is { Length: > 0 } a ? "_api" + a : "";
+        return device + api;
+    }
+
     /// <summary>
-    /// Create the chosen profile, behind the progress checklist.
+    /// Create the AVD from the form, by synthesising its files (see <see cref="EmulatorService.Create"/>).
+    /// No system image is downloaded — the picker only offers ones already installed — so this is quick, but
+    /// it runs behind the same progress modal as every other operation.
     /// </summary>
-    /// <remarks>
-    /// The checklist is not decoration. <c>emulator create</c> picks a system image for the profile and
-    /// downloads it when it isn't already installed, which can run for minutes with nothing to show for
-    /// it — this used to be a button that went quiet and an app that looked hung. The command is echoed
-    /// above its own output so it's clear what was run and what it decided to fetch.
-    /// </remarks>
     [RelayCommand]
     private async Task CreateAsync()
     {
-        if (NewProfile is not { Length: > 0 } profile || IsBusy) return;
+        if (IsBusy) return;
 
-        var modal = new OperationProgressViewModel($"Creating an AVD from “{profile}”");
-        modal.Load(EmulatorService.PlanCreate(profile));
+        if (SelectedDevice is not { } device) { Fail("Pick a device to base it on."); return; }
+        if (SelectedImage is not { } image)
+        {
+            Fail("Pick a system image. If the list is empty, install one from the SDK page first.");
+            return;
+        }
+
+        AvdBlueprint blueprint;
+        try
+        {
+            blueprint = new AvdBlueprint(
+                Name: NewName.Trim(),
+                DisplayName: NewDisplayName.Trim(),
+                Device: device,
+                Image: image,
+                RamMb: Number(NewRamText, "RAM"),
+                HeapMb: Number(NewHeapText, "the VM heap"),
+                Cores: Number(NewCoresText, "the core count"));
+            blueprint.Validate();
+        }
+        catch (ArgumentException ex)
+        {
+            Fail(ex.Message);
+            return;
+        }
+
+        var modal = new OperationProgressViewModel($"Creating an AVD called “{blueprint.Name}”");
+        modal.Load(EmulatorService.PlanCreate(blueprint.Name));
         OperationStarted?.Invoke(modal);
 
         IsBusy = true;
         try
         {
             var progress = new Progress<OperationStepProgress>(modal.Apply);
-            var created = await AppServices.RunAsync(() => _services.Emulators.Create(profile, progress));
+            var created = await AppServices.RunAsync(() => _services.Emulators.Create(blueprint, progress));
 
             IsCreating = false;
+            NewName = "";
+            NewDisplayName = "";
             modal.Finish($"Created “{created}”.", OperationStepState.Done);
             Note($"Created “{created}”.");
             await RefreshAsync();
@@ -502,6 +588,61 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         Message = "";
     }
 
+    /// <summary>Add a blank row to the advanced editor for a brand-new key.</summary>
+    [RelayCommand]
+    private void AddConfigKey() => ConfigKeys.Add(new ConfigEntryViewModel("", ""));
+
+    /// <summary>Drop a row. Existing keys removed here are deleted from the file on save.</summary>
+    [RelayCommand]
+    private void RemoveConfigKey(ConfigEntryViewModel? entry)
+    {
+        if (entry is not null) ConfigKeys.Remove(entry);
+    }
+
+    /// <summary>
+    /// Write the advanced editor's changes into config.ini. Only the diff against what was read is sent, so
+    /// the write stays surgical — keys left untouched, comments and unknown lines all survive
+    /// (<see cref="Core.Emulator.AvdStore.SaveConfig"/>).
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveConfigAsync()
+    {
+        if (Selected is not { } avd) return;
+
+        // Desired state from the rows (blank names dropped; a duplicated key keeps the last row's value).
+        var desired = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in ConfigKeys)
+        {
+            var key = entry.Name.Trim();
+            if (key.Length > 0) desired[key] = entry.Value ?? "";
+        }
+
+        var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (key, value) in desired)
+            if (!_configSnapshot.TryGetValue(key, out var old) || old != value)
+                changes[key] = value;
+        foreach (var key in _configSnapshot.Keys)
+            if (!desired.ContainsKey(key))
+                changes[key] = null; // removed row → delete the key
+
+        if (changes.Count == 0)
+        {
+            Note("No config.ini changes to save.");
+            return;
+        }
+
+        try
+        {
+            await AppServices.RunAsync(() => _services.Emulators.Store.SaveConfig(avd.Name, changes));
+            Note($"Saved {avd.Name}'s config.ini. The original is beside it as config.ini.emuwren.bak.");
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't save the config: {ex.Message}");
+        }
+    }
+
     // --- Debug tab ---
 
     [RelayCommand]
@@ -682,3 +823,16 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
 /// <summary>One row on the Debug tab's property list.</summary>
 public sealed record DevicePropertyViewModel(string Name, string Value);
+
+/// <summary>
+/// One editable config.ini key on the Configure tab's advanced editor. <see cref="IsExisting"/> is false
+/// for a row the user just added, which the view lets them name; existing keys keep their name read-only.
+/// </summary>
+public sealed partial class ConfigEntryViewModel(string name, string value) : ObservableObject
+{
+    [ObservableProperty] private string _name = name;
+    [ObservableProperty] private string _value = value;
+
+    /// <summary>True if the key was read from the file, false if the user just added the row.</summary>
+    public bool IsExisting { get; init; }
+}

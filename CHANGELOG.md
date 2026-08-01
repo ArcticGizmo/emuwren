@@ -30,13 +30,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and Windows won't delete a running executable — so updating `platform-tools` with adb up made the Android
   CLI throw and write a crash report saying nothing useful. Emuwren checks first and names the process.
 - **Output and errors are selectable**, so a failure can be copied out rather than retyped.
-- **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD,
-  written straight into its `config.ini` — every key Emuwren doesn't own is left exactly as it was.
+- **Create AVDs the old AVD-Manager way.** The Android CLI's `emulator create` takes only a profile name —
+  no image, API, form factor, name or resources — so Emuwren builds the device itself instead: pick an
+  installed system image, a form factor (phone, tablet, foldable, Wear, TV, desktop), a name, and RAM /
+  heap / cores, and it writes the AVD's `config.ini` and pointer directly. No download, no `avdmanager`
+  required, and it confirms the device by reading it back off disk.
+- **Emulators you can configure.** RAM, VM heap, cores, resolution, density and GPU mode per AVD, plus an
+  **Advanced editor for any `config.ini` key** — edit a value, add a key, remove one — written straight
+  into the file. Every key Emuwren doesn't touch, and every comment, is left exactly as it was, and the
+  original is kept as `config.ini.emuwren.bak`.
 - **Start, cold boot, stop, wipe, screenshot and delete** your virtual devices. Deleting asks first and
   says which folder is about to go and how big it is — an AVD's disk images and user data don't come back.
-- **Creating an AVD shows its progress**, with the command echoed above the CLI's own output — including
-  the system-image download it starts. `emulator create` takes a profile and nothing else, so it picks the
-  image for you; the checklist reports which one it chose once the device is on disk.
 - **A live logcat** with a severity floor and a tag/message filter. Stack frames survive the filter,
   which is the point of having one.
 - **Teardown.** A Danger section that undoes setup — clears the environment variables (yours or everyone's)

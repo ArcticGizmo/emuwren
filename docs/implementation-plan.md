@@ -108,8 +108,13 @@ The docs state "`android emulator` for Windows is currently disabled". On 1.0.15
 `android emulator list` returned `medium_phone`, and `create`/`start`/`stop`/`remove` all advertise
 full help. The plan assumes it works and degrades gracefully if a given call fails.
 
-But the surface is **thin** — `create` takes only a profile name, and there is nothing for RAM,
-resolution, cores, logcat, or device state. Hence the decision in §2.3.
+But the surface is **thin** — `create` takes only a profile name (six generic ones: `small`/`medium`
+phone, `medium` tablet, three desktops), with nothing for the system image, API level, ABI, skin, name,
+RAM, resolution, cores, logcat, or device state. It also can't be asked to build a second AVD from the
+same profile without a name collision. There is no `avdmanager`/`sdkmanager` to fall back on either — the
+whole app exists *because* the user is on the new `android` CLI, and `cmdline-tools` need not be installed.
+So the richer creation Emuwren offers is **synthesised directly** (see §2.3): Emuwren writes the AVD's two
+files itself. Lifecycle (start/stop/remove) still goes through `android emulator`.
 
 ### 1.6 Environment: write user scope, but **read both**
 
@@ -196,7 +201,14 @@ No CLI project — Emuwren is a GUI *over* a CLI, so a second CLI would only for
 Emuwren drives `android emulator` for lifecycle, and reaches into the SDK's own binaries for the
 "configure and debug" half the CLI doesn't expose:
 
-- **`android emulator`** — list, create-from-profile, start (`--cold`), stop, remove.
+- **`android emulator`** — start (`--cold`), stop, remove. **Not** create: its create is profile-only
+  (§1.5), so Emuwren synthesises AVDs itself instead (see below).
+- **AVD synthesis** — creation writes the `<name>.ini` pointer and a complete `config.ini` directly
+  (`AvdStore.Create`, from an `AvdBlueprint`), seeded from a curated `DeviceProfile` (form factor) and an
+  installed `SystemImage` (chosen from `SystemImageStore`, a disk scan of `system-images`), with resource
+  and arbitrary-key overrides layered on. No tool is shelled out; success is judged by reading the AVD
+  back, not by an exit code. This is the symmetric write to the disk-authoritative read `AvdStore` already
+  did, and it's what makes "pick the image, form factor, resources, and any `config.ini` key" possible.
 - **`%ANDROID_HOME%\platform-tools\adb.exe`** — `devices -l`, `logcat`, `shell`, `emu avd name`,
   screenshots (`exec-out screencap`).
 - **`%ANDROID_HOME%\emulator\emulator.exe`** — `-list-avds`, `-avd <n> -wipe-data`, advanced launch flags.
@@ -377,9 +389,12 @@ corrupts the PNG.
 *Exit:* 318 tests green; the page reads this machine's real `medium_phone` AVD correctly. 🔍 **Starting,
 wiping and logcat need your verification** — booting an emulator is heavyweight and machine-specific.
 
-1. `EmulatorService` — `List()`, `Profiles()` (`create --list-profiles`), `Create(profile)`,
-   `Start(name, cold)`, `Stop(serial)`, `Remove(name)`. `start` **blocks until ready**, so it runs off
-   the UI thread with live output and a cancel.
+1. `EmulatorService` — `List()`, `Start(name, cold)`, `Stop(serial)`, `Remove(name)`. `start` **blocks
+   until ready**, so it runs off the UI thread with live output and a cancel. **Creation was later
+   replaced** (see §1.5/§2.3): `Create(profile)` drove the CLI's profile-only `emulator create`;
+   `Create(AvdBlueprint)` now synthesises the AVD directly via `AvdStore.Create`, giving the user the
+   system image, form factor (`DeviceProfiles`), resources, and an "any `config.ini` key" editor that the
+   CLI never exposed.
 2. `AdbService` — `Devices()` (serial, state, model), `EmuAvdName(serial)` to map serial→AVD,
    `Screenshot(serial)`, `WipeData(name)`.
 3. `LogcatStream` — streaming `adb logcat -v time`, with level filter (V/D/I/W/E/F), tag/text search,

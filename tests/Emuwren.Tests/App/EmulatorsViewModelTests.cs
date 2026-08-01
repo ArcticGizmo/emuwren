@@ -1,5 +1,7 @@
 using Emuwren.App;
 using Emuwren.App.ViewModels;
+using Emuwren.Core.Emulator;
+using Emuwren.Core.Env;
 using Emuwren.Core.Processes;
 using Emuwren.Tests.Emulator;
 
@@ -15,22 +17,44 @@ public class EmulatorsViewModelTests
     const string ToolsDir = @"C:\tools";
     const string CliExe = @"C:\tools\android.exe";
 
-    static (EmulatorsViewModel Vm, RecordingProcessRunner Process, TempAvdHome Home, TempStore Store) Build()
+    static (EmulatorsViewModel Vm, RecordingProcessRunner Process, TempAvdHome Home, TempStore Store) Build(
+        string? sdkRoot = null)
     {
         var home = new TempAvdHome();
         var store = new TempStore();
         var process = new RecordingProcessRunner();
 
+        // The CLI has to be findable, or every command fails as "not installed" before it does anything the
+        // test is actually about. An SDK root is only needed by the tests that list installed images.
+        var editor = new FakeEnvironmentEditor().WithPath(ToolsDir);
+        if (sdkRoot is not null) editor.WithVariable(EnvironmentService.AndroidHomeVar, sdkRoot);
+
         var services = new AppServices(
             store.Root,
             process,
-            // The CLI has to be findable, or every command fails as "not installed" before it does
-            // anything the test is actually about.
-            new FakeEnvironmentEditor().WithPath(ToolsDir),
+            editor,
             new FakeFileProbe().WithFile(CliExe),
             avdRoot: home.Root);
 
         return (new EmulatorsViewModel(services, new Navigator()), process, home, store);
+    }
+
+    /// <summary>A throwaway SDK root with one installed system image the create form can offer.</summary>
+    sealed class TempSdk : IDisposable
+    {
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "emuwren-sdk-" + Guid.NewGuid().ToString("N"));
+
+        public TempSdk(string image = "android-36/google_apis_playstore/x86_64")
+        {
+            var dir = Path.Combine(Root, "system-images", image.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "source.properties"), "Pkg.Revision=1");
+        }
+
+        public void Dispose()
+        {
+            try { if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true); } catch { }
+        }
     }
 
     /// <summary>Refresh the list and wait for it, then select <paramref name="name"/>.</summary>
@@ -156,6 +180,130 @@ public class EmulatorsViewModelTests
             await vm.ConfirmDeleteCommand.ExecuteAsync(null);
 
             Assert.Single(process.Calls.Where(c => c.ArgLine.Contains("emulator remove")));
+        }
+    }
+
+    // --- Create ---
+
+    [Fact]
+    public async Task Opening_the_create_form_offers_the_installed_images_and_the_devices()
+    {
+        using var sdk = new TempSdk();
+        var (vm, _, home, store) = Build(sdk.Root);
+        using (home)
+        using (store)
+        {
+            await vm.BeginCreateCommand.ExecuteAsync(null);
+
+            Assert.True(vm.HasImages);
+            Assert.NotEmpty(vm.Images);
+            Assert.NotNull(vm.SelectedImage);
+            Assert.NotNull(vm.SelectedDevice);
+            Assert.NotEmpty(vm.Devices);
+        }
+    }
+
+    [Fact]
+    public async Task Creating_writes_the_avd_and_selects_it()
+    {
+        using var sdk = new TempSdk();
+        var (vm, _, home, store) = Build(sdk.Root);
+        using (home)
+        using (store)
+        {
+            await vm.BeginCreateCommand.ExecuteAsync(null);
+            vm.NewName = "pixel_api36";
+            await vm.CreateCommand.ExecuteAsync(null);
+
+            Assert.NotNull(home.Store.Load("pixel_api36"));
+            Assert.Contains(vm.Avds, a => a.Name == "pixel_api36");
+            Assert.Equal("pixel_api36", vm.Selected?.Name);
+            Assert.False(vm.MessageIsError);
+        }
+    }
+
+    [Fact]
+    public async Task An_invalid_name_fails_without_writing_anything()
+    {
+        using var sdk = new TempSdk();
+        var (vm, _, home, store) = Build(sdk.Root);
+        using (home)
+        using (store)
+        {
+            await vm.BeginCreateCommand.ExecuteAsync(null);
+            vm.NewName = "no spaces";
+            await vm.CreateCommand.ExecuteAsync(null);
+
+            Assert.True(vm.MessageIsError);
+            Assert.Empty(home.Store.List());
+        }
+    }
+
+    [Fact]
+    public async Task With_no_installed_images_the_form_says_so()
+    {
+        // No SDK root → no images → creation can't proceed, and the form flags it rather than offering a
+        // dead button.
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            await vm.BeginCreateCommand.ExecuteAsync(null);
+
+            Assert.False(vm.HasImages);
+            Assert.Empty(vm.Images);
+        }
+    }
+
+    // --- Advanced config.ini editor ---
+
+    [Fact]
+    public async Task The_config_editor_loads_every_key_and_saves_edits_surgically()
+    {
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            home.Add("medium_phone");
+            await Select(vm, "medium_phone");
+
+            Assert.NotEmpty(vm.ConfigKeys);
+
+            // Change an existing value, and add a brand-new key.
+            var ram = vm.ConfigKeys.First(e => e.Name == "hw.ramSize");
+            ram.Value = "4096";
+            vm.AddConfigKeyCommand.Execute(null);
+            var added = vm.ConfigKeys.Last();
+            added.Name = "custom.flag";
+            added.Value = "on";
+
+            await vm.SaveConfigCommand.ExecuteAsync(null);
+
+            var config = IniFile.Parse(File.ReadAllText(home.ConfigPath("medium_phone")));
+            Assert.Equal("4096", config.Get("hw.ramSize"));
+            Assert.Equal("on", config.Get("custom.flag"));
+            // An untouched key is still there.
+            Assert.Equal("Medium Phone", config.Get("avd.ini.displayname"));
+            Assert.False(vm.MessageIsError);
+        }
+    }
+
+    [Fact]
+    public async Task Removing_a_config_row_deletes_the_key_on_save()
+    {
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            home.Add("medium_phone");
+            await Select(vm, "medium_phone");
+
+            var gpu = vm.ConfigKeys.First(e => e.Name == "hw.gpu.mode");
+            vm.RemoveConfigKeyCommand.Execute(gpu);
+            await vm.SaveConfigCommand.ExecuteAsync(null);
+
+            var config = IniFile.Parse(File.ReadAllText(home.ConfigPath("medium_phone")));
+            Assert.Null(config.Get("hw.gpu.mode"));
         }
     }
 }

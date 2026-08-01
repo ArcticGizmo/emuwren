@@ -216,4 +216,161 @@ public class AvdStoreTests
 
         Assert.Equal(home.Root, home.Store.ToolEnvironment[AvdStore.AvdHomeVar]);
     }
+
+    // --- Create (synthesis) ---
+
+    static AvdBlueprint Blueprint(
+        string name,
+        string image = "system-images/android-36/google_apis_playstore/x86_64",
+        string device = "medium_phone",
+        int? ram = null, int? heap = null, int? cores = null,
+        string? display = null,
+        IReadOnlyDictionary<string, string>? extra = null)
+        => new(name, display, DeviceProfiles.ById(device)!, SystemImage.FromPath(image)!,
+            RamMb: ram, HeapMb: heap, Cores: cores, Extra: extra);
+
+    [Fact]
+    public void Create_writes_a_readable_avd_with_the_image_facets()
+    {
+        using var home = new TempAvdHome();
+
+        var avd = home.Store.Create(Blueprint("pixel_api36", display: "Pixel API 36"));
+
+        Assert.Equal("pixel_api36", avd.Name);
+        Assert.Equal("Pixel API 36", avd.DisplayName);
+        Assert.Equal("android-36", avd.Target);
+        Assert.Equal("x86_64", avd.Abi);
+        Assert.True(avd.PlayStore);
+        // image.sysdir.1 keeps the trailing slash the emulator writes and expects.
+        Assert.Equal("system-images/android-36/google_apis_playstore/x86_64/", avd.SystemImage);
+
+        // And it's genuinely on disk, not just returned.
+        Assert.NotNull(home.Store.Load("pixel_api36"));
+    }
+
+    [Fact]
+    public void Create_applies_the_device_seed_and_resource_overrides()
+    {
+        using var home = new TempAvdHome();
+
+        var avd = home.Store.Create(Blueprint("phone", device: "medium_phone", ram: 4096, cores: 8));
+
+        Assert.Equal(4096, avd.Hardware.RamMb);
+        Assert.Equal(8, avd.Hardware.Cores);
+        // Screen comes from the device profile.
+        Assert.Equal(1080, avd.Hardware.ScreenWidth);
+        Assert.Equal(2400, avd.Hardware.ScreenHeight);
+    }
+
+    [Fact]
+    public void Create_writes_the_pointer_with_the_images_target()
+    {
+        using var home = new TempAvdHome();
+        home.Store.Create(Blueprint("phone", image: "system-images/android-25/google_apis/x86_64"));
+
+        var pointer = File.ReadAllText(home.Store.PointerPath("phone"));
+        Assert.Contains("target=android-25", pointer);
+        Assert.Contains("path.rel=avd/phone.avd", pointer);
+    }
+
+    [Fact]
+    public void A_non_playstore_image_disables_the_play_store()
+    {
+        using var home = new TempAvdHome();
+        var avd = home.Store.Create(Blueprint("phone", image: "system-images/android-25/google_apis/x86_64"));
+
+        Assert.False(avd.PlayStore);
+    }
+
+    [Fact]
+    public void Extra_keys_are_written_and_win_over_the_seed()
+    {
+        using var home = new TempAvdHome();
+        home.Store.Create(Blueprint("phone",
+            extra: new Dictionary<string, string> { ["hw.keyboard"] = "no", ["custom.key"] = "42" }));
+
+        var config = IniFile.Parse(File.ReadAllText(home.ConfigPath("phone")));
+        Assert.Equal("no", config.Get("hw.keyboard"));
+        Assert.Equal("42", config.Get("custom.key"));
+    }
+
+    [Fact]
+    public void Create_refuses_an_existing_name()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+
+        var ex = Assert.Throws<InvalidOperationException>(() => home.Store.Create(Blueprint("phone")));
+        Assert.Contains("already exists", ex.Message);
+    }
+
+    [Fact]
+    public void Create_validates_the_blueprint_first()
+    {
+        using var home = new TempAvdHome();
+
+        Assert.Throws<ArgumentException>(() => home.Store.Create(Blueprint("bad name")));
+        Assert.False(Directory.Exists(home.Store.ConfigDirectory("bad name")));
+    }
+
+    // --- SaveConfig (the "any key" editor) ---
+
+    [Fact]
+    public void SaveConfig_upserts_and_removes_keys()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+
+        home.Store.SaveConfig("phone", new Dictionary<string, string?>
+        {
+            ["hw.ramSize"] = "4096",   // change
+            ["new.key"] = "value",     // add
+            ["hw.gpu.mode"] = null,     // remove
+        });
+
+        var config = IniFile.Parse(File.ReadAllText(home.ConfigPath("phone")));
+        Assert.Equal("4096", config.Get("hw.ramSize"));
+        Assert.Equal("value", config.Get("new.key"));
+        Assert.Null(config.Get("hw.gpu.mode"));
+    }
+
+    [Fact]
+    public void SaveConfig_leaves_untouched_keys_and_comments_alone()
+    {
+        using var home = new TempAvdHome();
+        var directory = home.Add("phone");
+        var configPath = Path.Combine(directory, "config.ini");
+        File.WriteAllText(configPath,
+            $"# a comment{Environment.NewLine}hw.ramSize=2048{Environment.NewLine}hw.keyboard=yes{Environment.NewLine}");
+
+        home.Store.SaveConfig("phone", new Dictionary<string, string?> { ["hw.ramSize"] = "4096" });
+
+        var text = File.ReadAllText(configPath);
+        Assert.Contains("# a comment", text);
+        Assert.Contains("hw.keyboard=yes", text);
+        Assert.Contains("hw.ramSize=4096", text);
+    }
+
+    [Fact]
+    public void SaveConfig_backs_up_the_original()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+
+        home.Store.SaveConfig("phone", new Dictionary<string, string?> { ["hw.ramSize"] = "4096" });
+
+        Assert.True(File.Exists(home.ConfigPath("phone") + ".emuwren.bak"));
+    }
+
+    [Fact]
+    public void ReadConfig_returns_every_key_in_order()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+
+        var entries = home.Store.ReadConfig("phone");
+
+        Assert.Contains(entries, e => e.Key == "hw.ramSize" && e.Value == "2048");
+        Assert.Contains(entries, e => e.Key == "image.sysdir.1");
+    }
 }

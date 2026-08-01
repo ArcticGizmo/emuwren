@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             xmlns:core="clr-namespace:Emuwren.Core.Emulator;assembly=Emuwren.Core"
              x:Class="Emuwren.App.Views.EmulatorsView"
              x:DataType="vm:EmulatorsViewModel">
 
@@ -162,6 +163,41 @@
                                         <Button Classes="secondary" Content="Revert"
                                                 Command="{Binding RevertHardwareCommand}" />
                                     </StackPanel>
+
+                                    <!-- The "any setting" escape hatch: every config.ini key, edited surgically. -->
+                                    <Expander Header="Advanced — all config.ini keys"
+                                              IsEnabled="{Binding CanEditHardware}">
+                                        <StackPanel Spacing="10" Margin="0,10,0,0">
+                                            <TextBlock Classes="help"
+                                                       Text="Every key in this AVD's config.ini. Edit a value, add a key, or remove one — the write is surgical, so comments and untouched keys survive, and the original is kept as config.ini.emuwren.bak." />
+                                            <ItemsControl ItemsSource="{Binding ConfigKeys}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:ConfigEntryViewModel">
+                                                        <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8"
+                                                              Margin="0,0,0,6">
+                                                            <TextBox Grid.Column="0" Text="{Binding Name}"
+                                                                     Classes="mono" FontSize="12"
+                                                                     IsReadOnly="{Binding IsExisting}"
+                                                                     PlaceholderText="key" />
+                                                            <TextBox Grid.Column="1" Text="{Binding Value}"
+                                                                     Classes="mono" FontSize="12"
+                                                                     PlaceholderText="value" />
+                                                            <Button Grid.Column="2" Classes="secondary"
+                                                                    Content="✕" Padding="10,6"
+                                                                    Command="{Binding $parent[ItemsControl].DataContext.RemoveConfigKeyCommand}"
+                                                                    CommandParameter="{Binding}" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                                <Button Classes="secondary" Content="Add key"
+                                                        Command="{Binding AddConfigKeyCommand}" />
+                                                <Button Classes="primary" Content="Save config.ini"
+                                                        Command="{Binding SaveConfigCommand}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Expander>
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>
@@ -315,15 +351,76 @@
         <!-- Create strip + message -->
         <StackPanel Grid.Row="3" Spacing="10">
             <Border Classes="panel" IsVisible="{Binding IsCreating}" Padding="16,14">
-                <StackPanel Spacing="12">
+                <StackPanel Spacing="12" MaxWidth="640" HorizontalAlignment="Left">
                     <TextBlock Classes="phead" Text="NEW VIRTUAL DEVICE" />
                     <TextBlock Classes="help"
-                               Text="The CLI creates a device from one of its profiles and names it after the profile. Change its hardware afterwards on the Configure tab." />
+                               Text="Pick a form factor and an installed system image, name it, and Emuwren writes the AVD's files directly — no download. Tune anything else on the Configure tab afterwards." />
+
+                    <!-- Nothing to build on until at least one system image is installed. -->
+                    <StackPanel Spacing="8" IsVisible="{Binding !HasImages}">
+                        <TextBlock Classes="status warn" FontSize="12" TextWrapping="Wrap"
+                                   Text="No system images are installed, so there's nothing to build an AVD on. Install one from the SDK page first." />
+                        <Button Classes="secondary" Content="Open the SDK page"
+                                Command="{Binding GoToSdkCommand}" HorizontalAlignment="Left" />
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
+                          ColumnSpacing="14" RowSpacing="12" IsVisible="{Binding HasImages}">
+                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                            <TextBlock Classes="field" Text="Device" />
+                            <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}"
+                                      HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="core:DeviceProfile">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding DisplayName}" />
+                                            <TextBlock Text="{Binding ScreenSummary}" Classes="help" FontSize="11" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+                            <TextBlock Classes="field" Text="System image" />
+                            <ComboBox ItemsSource="{Binding Images}" SelectedItem="{Binding SelectedImage}"
+                                      HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="core:SystemImage">
+                                        <TextBlock Text="{Binding Display}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+                            <TextBlock Classes="field" Text="Name" />
+                            <TextBox Text="{Binding NewName}" PlaceholderText="medium_phone_api36" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+                            <TextBlock Classes="field" Text="Display name (optional)" />
+                            <TextBox Text="{Binding NewDisplayName}" PlaceholderText="Medium Phone API 36" />
+                        </StackPanel>
+
+                        <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
+                              ColumnDefinitions="*,*,*" ColumnSpacing="14">
+                            <StackPanel Grid.Column="0" Spacing="4">
+                                <TextBlock Classes="field" Text="RAM (MB)" />
+                                <TextBox Text="{Binding NewRamText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="field" Text="VM heap (MB)" />
+                                <TextBox Text="{Binding NewHeapText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="4">
+                                <TextBlock Classes="field" Text="CPU cores" />
+                                <TextBox Text="{Binding NewCoresText}" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding NewProfile}"
-                                  MinWidth="220" />
                         <Button Classes="primary" Content="Create" Command="{Binding CreateCommand}"
-                                IsEnabled="{Binding !IsBusy}" />
+                                IsEnabled="{Binding HasImages}" />
                         <Button Classes="secondary" Content="Cancel" Command="{Binding CancelCreateCommand}" />
                     </StackPanel>
                 </StackPanel>

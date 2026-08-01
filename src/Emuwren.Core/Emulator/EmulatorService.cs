@@ -45,6 +45,9 @@ public sealed class EmulatorService(
     /// <summary>The store this service reads, exposed so the UI can save hardware edits through it.</summary>
     public AvdStore Store { get; } = store;
 
+    /// <summary>Installed system images, found under the same SDK root the other tools use.</summary>
+    readonly SystemImageStore images = new(() => tools.SdkRoot);
+
     /// <summary>Every AVD, with its running state resolved from adb.</summary>
     public IReadOnlyList<AvdStatus> List(CancellationToken cancellationToken = default)
     {
@@ -66,88 +69,59 @@ public sealed class EmulatorService(
             .ToArray();
     }
 
-    /// <summary>The device profiles <c>emulator create</c> accepts, e.g. <c>medium_phone</c>.</summary>
-    public IReadOnlyList<string> Profiles(CancellationToken cancellationToken = default)
-    {
-        var output = cli.Run(["emulator", "create", "--list-profiles"], cancellationToken);
-        // The CLI prints one bare profile name per line; anything with whitespace is a usage banner.
-        return output.Lines
-            .Select(l => l.Trim())
-            .Where(l => l.Length > 0 && !l.Contains(' ') && !l.StartsWith('-'))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
+    /// <summary>The system images installed under the SDK root, for the create form's image picker.</summary>
+    public IReadOnlyList<SystemImage> SystemImages() => images.List();
 
     /// <summary>Step ids the create checklist reports against.</summary>
     public const string StepCreate = "emulator:create";
     public const string StepCreateVerify = "emulator:createVerify";
 
     /// <summary>
-    /// The checklist shown while an AVD is created, so the operation isn't a frozen button.
+    /// The checklist shown while an AVD is created. Synthesising an AVD is fast — it's two files on disk,
+    /// with no tool and no download (the image is chosen from ones already installed) — but the checklist
+    /// keeps the create modal consistent with every other operation, and gives the verify step somewhere to
+    /// report what actually landed.
     /// </summary>
-    /// <remarks>
-    /// <c>emulator create</c> resolves a system image for the profile and will <b>download one if it
-    /// isn't already installed</b>, which can take minutes on a slow line. With no checklist that is
-    /// indistinguishable from a hang, and the download — the single most useful thing to know — happens
-    /// entirely out of sight.
-    /// </remarks>
-    public static IReadOnlyList<OperationStep> PlanCreate(string profile) =>
+    public static IReadOnlyList<OperationStep> PlanCreate(string name) =>
     [
-        new(StepCreate, $"Create an AVD from “{profile}”"),
+        new(StepCreate, $"Write the files for “{name}”"),
         new(StepCreateVerify, "Confirm it appeared"),
     ];
 
-    /// <summary>Create an AVD from a profile. The CLI names it after the profile.</summary>
-    /// <param name="progress">Reports against <see cref="PlanCreate"/>, streaming the CLI's output as it
-    /// arrives — including anything it says about fetching a system image.</param>
-    /// <returns>The name of the AVD that appeared, which the CLI derives and doesn't announce.</returns>
+    /// <summary>
+    /// Create an AVD from a blueprint — a chosen device, system image, name and resources — by writing its
+    /// files directly (see <see cref="AvdStore.Create"/>). The Android CLI can't create with this control
+    /// and there's no <c>avdmanager</c> to fall back on, so nothing is shelled out.
+    /// </summary>
+    /// <returns>The name of the AVD that appeared.</returns>
     public string Create(
-        string profile,
+        AvdBlueprint blueprint,
         IProgress<OperationStepProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var before = Store.List().Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        string[] args = ["emulator", "create", profile];
-
         Report(progress, StepCreate, OperationStepState.Running);
-        // Echo the command above its own output. The CLI doesn't say what it was asked to do, so this is
-        // the difference between "something is happening" and "this is what is happening".
-        Stream(progress, StepCreate, $"> {cli.CommandLine(args)}");
+        Stream(progress, StepCreate,
+            $"Creating “{blueprint.Name}” — {blueprint.Device.DisplayName}, {blueprint.Image.Display}.");
 
-        var output = cli.Run(args, cancellationToken, line => Stream(progress, StepCreate, line));
-        if (output.HasProblems)
+        AvdInfo created;
+        try
         {
-            Report(progress, StepCreate, OperationStepState.Error, output.Problems[0]);
+            created = Store.Create(blueprint);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            Report(progress, StepCreate, OperationStepState.Error, ex.Message);
             Report(progress, StepCreateVerify, OperationStepState.Pending);
-            throw new InvalidOperationException(output.ProblemText);
+            throw;
         }
         Report(progress, StepCreate, OperationStepState.Done);
 
-        // Verify by looking at the disk rather than trusting the exit code, and report what actually
-        // appeared — the CLI derives the name from the profile and doesn't tell you what it chose.
+        // Store.Create already read it back, but reporting from that same AvdInfo keeps the verify step
+        // honest about what landed rather than trusting the write blind.
         Report(progress, StepCreateVerify, OperationStepState.Running);
-        var created = Store.List().FirstOrDefault(a => !before.Contains(a.Name));
-        if (created is not null)
-        {
-            // Name *and* image. `emulator create` takes a profile and nothing else — no API level, no
-            // variant, no ABI — so which image it picked is a decision made on the user's behalf, and
-            // reading it back off disk is the only way they get told what it chose.
-            Report(progress, StepCreateVerify, OperationStepState.Done,
-                created.Summary is { Length: > 0 } summary ? $"{created.Name} — {summary}" : created.Name);
-            return created.Name;
-        }
-
-        // Creating an AVD that already exists is a no-op, not a failure.
-        if (before.Contains(profile))
-        {
-            Report(progress, StepCreateVerify, OperationStepState.Warning, "already existed");
-            return profile;
-        }
-
-        Report(progress, StepCreateVerify, OperationStepState.Error, "nothing new on disk");
-        throw new InvalidOperationException(
-            $"The CLI reported success but no new AVD appeared in {Store.Root}.");
+        Report(progress, StepCreateVerify, OperationStepState.Done,
+            created.Summary is { Length: > 0 } summary ? $"{created.Name} — {summary}" : created.Name);
+        return created.Name;
     }
 
     static void Report(IProgress<OperationStepProgress>? p, string id, OperationStepState state, string? detail = null)
