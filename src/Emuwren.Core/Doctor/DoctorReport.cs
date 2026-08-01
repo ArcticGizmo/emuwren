@@ -1,5 +1,6 @@
 using Emuwren.Core.Cli;
 using Emuwren.Core.Env;
+using Emuwren.Core.Java;
 using Emuwren.Core.Processes;
 
 namespace Emuwren.Core.Doctor;
@@ -38,17 +39,23 @@ public enum CheckFix
 /// <param name="Path">The filesystem path this check is about, if it has one. Kept out of
 /// <paramref name="Detail"/> and rendered on its own line: these run to sixty-odd characters, and inlined
 /// they push the sentence around them onto a second line and are hard to pick out or copy.</param>
+/// <param name="Bullets">A list of preformatted lines shown under the detail, for a check that's about
+/// several things at once rather than one — the installed JDKs. Each is rendered monospaced on its own
+/// line, the same treatment <paramref name="Path"/> gets, because they carry paths too.</param>
 public sealed record DoctorCheck(
     string Id,
     string Title,
     CheckState State,
     string Detail,
     CheckFix Fix = CheckFix.None,
-    string? Path = null)
+    string? Path = null,
+    IReadOnlyList<string>? Bullets = null)
 {
     public bool HasFix => Fix != CheckFix.None;
 
     public bool HasPath => !string.IsNullOrWhiteSpace(Path);
+
+    public bool HasBullets => Bullets is { Count: > 0 };
 }
 
 /// <summary>Every check, plus the raw data the fixes need.</summary>
@@ -76,7 +83,7 @@ public sealed record DoctorReport(
 /// Builds the Home dashboard: asks the CLI where it is and what it thinks, reads the environment, and
 /// turns both into a list of plain-English checks with fixes attached.
 /// </summary>
-public sealed class DoctorService(AndroidCliService cli, EnvironmentService environment, IFileProbe probe)
+public sealed class DoctorService(AndroidCliService cli, EnvironmentService environment, IFileProbe probe, JavaService java)
 {
     public const string CliInstalledId = "cli.installed";
     public const string CliOnPathId = "cli.path";
@@ -92,6 +99,7 @@ public sealed class DoctorService(AndroidCliService cli, EnvironmentService envi
         var location = cli.Locate();
         var info = location.Found ? cli.ReadInfo(cancellationToken) : AndroidCliInfo.Unknown;
         var env = environment.Read();
+        var javaReport = java.Read(cancellationToken);
 
         var checks = new List<DoctorCheck>();
         checks.Add(CliInstalled(location, info));
@@ -101,6 +109,11 @@ public sealed class DoctorService(AndroidCliService cli, EnvironmentService envi
         checks.Add(PlatformTools(env));
         checks.Add(Adb(env));
         if (env.LegacyDisagrees) checks.Add(LegacyRoot(env));
+
+        // Java: an Android concern (the emulator, sdkmanager and avdmanager all need a JDK) but not one
+        // Emuwren installs, so these rows inform and warn — none is ever a hard Problem that lights the nav
+        // badge over something the app can't fix.
+        checks.AddRange(JavaChecks.For(javaReport));
 
         return new DoctorReport(checks, location, info, env, info.SdkPath);
     }

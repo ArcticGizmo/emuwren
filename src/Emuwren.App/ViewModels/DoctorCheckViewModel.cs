@@ -20,6 +20,11 @@ public sealed partial class DoctorCheckViewModel(DoctorCheck check) : ViewModelB
 
     public bool HasPath => Check.HasPath;
 
+    /// <summary>Extra lines (the installed JDKs), each shown monospaced on its own line under the sentence.</summary>
+    public IReadOnlyList<string> Bullets => Check.Bullets ?? [];
+
+    public bool HasBullets => Check.HasBullets;
+
     /// <summary>True while this row's fix is running — disables the button and shows the busy label.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FixLabel), nameof(CanFix))]

@@ -14,6 +14,13 @@ public interface IFileProbe
     /// Returns empty (never throws) when the parent doesn't exist or can't be read.
     /// </summary>
     IReadOnlyList<string> Directories(string parent, string pattern);
+
+    /// <summary>
+    /// The whole contents of a small text file, or null if it's missing or can't be read. For reading
+    /// a JDK's <c>release</c> file to learn its version without spawning the JVM — never throws, so a
+    /// locked or absent file just reads as "don't know".
+    /// </summary>
+    string? ReadFileText(string path);
 }
 
 /// <summary>Real filesystem implementation of <see cref="IFileProbe"/>.</summary>
@@ -27,5 +34,11 @@ public sealed class FileProbe : IFileProbe
     {
         try { return Directory.GetDirectories(parent, pattern); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    public string? ReadFileText(string path)
+    {
+        try { return File.Exists(path) ? File.ReadAllText(path) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 }

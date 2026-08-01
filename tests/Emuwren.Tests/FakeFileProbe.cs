@@ -11,6 +11,7 @@ public sealed class FakeFileProbe : IFileProbe
 {
     readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _dirs = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> _text = new(StringComparer.OrdinalIgnoreCase);
 
     public FakeFileProbe WithFile(params string[] paths)
     {
@@ -21,6 +22,15 @@ public sealed class FakeFileProbe : IFileProbe
             for (var dir = Path.GetDirectoryName(path); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
                 _dirs.Add(Normalise(dir));
         }
+        return this;
+    }
+
+    /// <summary>A file that also has contents, so <see cref="ReadFileText"/> returns them — e.g. a JDK's
+    /// <c>release</c> file.</summary>
+    public FakeFileProbe WithFileText(string path, string contents)
+    {
+        WithFile(path);
+        _text[Normalise(path)] = contents;
         return this;
     }
 
@@ -45,6 +55,9 @@ public sealed class FakeFileProbe : IFileProbe
     public bool FileExists(string path) => _files.Contains(Normalise(path));
 
     public bool DirectoryExists(string path) => _dirs.Contains(Normalise(path));
+
+    public string? ReadFileText(string path)
+        => _text.TryGetValue(Normalise(path), out var contents) ? contents : null;
 
     public IReadOnlyList<string> Directories(string parent, string pattern)
     {

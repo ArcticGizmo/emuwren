@@ -59,6 +59,10 @@ internal static class Program
     /// </summary>
     static int Doctor()
     {
+        // The installed-JDK list uses "•" and "—"; without this the default console codepage prints them as
+        // mojibake. Guarded because a redirected/closed stdout can refuse the change.
+        try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (IOException) { }
+
         var report = new AppServices().Doctor.Run();
 
         foreach (var check in report.Checks)
@@ -73,6 +77,9 @@ internal static class Program
             Console.WriteLine($"       {check.Detail}");
             if (check.Path is { Length: > 0 } path)
                 Console.WriteLine($"       {path}");
+            if (check.Bullets is { Count: > 0 } bullets)
+                foreach (var bullet in bullets)
+                    Console.WriteLine($"       {bullet}");
         }
 
         Console.WriteLine();

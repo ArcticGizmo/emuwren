@@ -2,6 +2,7 @@ using Emuwren.Core.Cli;
 using Emuwren.Core.Doctor;
 using Emuwren.Core.Emulator;
 using Emuwren.Core.Env;
+using Emuwren.Core.Java;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Sdk;
 using Emuwren.Core.Settings;
@@ -25,6 +26,7 @@ public sealed class AppServices
 
     public AndroidCliService Cli { get; }
     public EnvironmentService Environment { get; }
+    public JavaService Java { get; }
     public DoctorService Doctor { get; }
     public SdkService Sdk { get; }
 
@@ -75,7 +77,11 @@ public sealed class AppServices
         var cliRunner = new AndroidCliRunner(Runner, locator, Settings, SearchContext);
         Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext));
         Environment = new EnvironmentService(EnvironmentEditor, Files);
-        Doctor = new DoctorService(Cli, Environment, Files);
+        // Discovery searches the freshly-read user PATH first (same reasoning as the CLI locator), then the
+        // usual JDK install locations from the environment.
+        Java = new JavaService(EnvironmentEditor, Files, Runner,
+            () => JavaSearchContext.FromEnvironment(FreshUserPathDirectories()));
+        Doctor = new DoctorService(Cli, Environment, Files, Java);
 
         // The SDK's own binaries, found under the user's SDK root — the emulator half of the app needs
         // adb and emulator.exe for everything the Android CLI doesn't expose.

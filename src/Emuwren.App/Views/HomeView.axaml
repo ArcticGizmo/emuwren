@@ -25,7 +25,7 @@
                     <ItemsControl ItemsSource="{Binding Checks}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:DoctorCheckViewModel">
-                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto"
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto"
                                       ColumnSpacing="12" Margin="0,7">
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Glyph}"
                                                Foreground="{Binding StateBrush}"
@@ -45,6 +45,21 @@
                                                          Foreground="{StaticResource MutedBrush}"
                                                          TextWrapping="Wrap" Margin="0,3,0,0"
                                                          IsVisible="{Binding HasPath}" />
+
+                                    <!-- The installed-JDK list: one mono line each, same treatment as the
+                                         path since each line carries a path too. -->
+                                    <ItemsControl Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                                                  ItemsSource="{Binding Bullets}" Margin="0,3,0,0"
+                                                  IsVisible="{Binding HasBullets}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <controls:CharWrapTextBlock Source="{Binding}" Classes="mono"
+                                                                     FontSize="11" TextWrapping="Wrap"
+                                                                     Foreground="{StaticResource MutedBrush}"
+                                                                     Margin="0,1,0,0" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
 
                                     <Button Grid.Row="0" Grid.Column="2" VerticalAlignment="Top"
                                             Classes="secondary"
