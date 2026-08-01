@@ -84,13 +84,6 @@ internal static class HeadlessRenderer
                             CaptureTab(vm, 1, Path.Combine(outDir, "main_emulators_delete.png"));
                             tabbed.IsConfirmingDelete = false;
                         }
-
-                        // The create form open, listing the installed images and the curated devices.
-                        // BeginCreate only reads (a disk scan of system-images) — it writes nothing.
-                        tabbed.BeginCreateCommand.Execute(null);
-                        PumpUntil(() => tabbed.Images.Count > 0, timeoutMs: 5_000);
-                        CaptureTab(vm, 0, Path.Combine(outDir, "main_emulators_create.png"));
-                        tabbed.CancelCreateCommand.Execute(null);
                     }
 
                     // A second SDK frame showing system images: the one category the per-API split exists
@@ -107,6 +100,7 @@ internal static class HeadlessRenderer
 
                 RenderChangelog(outDir);
                 RenderProgressModal(outDir);
+                RenderCreateAvdForm(outDir, services);
                 RenderCreateAvdModal(outDir);
             }
             finally
@@ -167,6 +161,27 @@ internal static class HeadlessRenderer
         window.Show();
         Dispatcher.UIThread.RunJobs();
         window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "operation_progress.png"));
+        window.Close();
+    }
+
+    /// <summary>
+    /// The new-device form itself — the modal that opens from "New device…", with the screen-size preview
+    /// alongside the fields. A fresh shell is used deliberately: the shared one has the real
+    /// <see cref="MainWindow.ShowCreateAvd"/> wired to its create event, and firing that here would try to
+    /// open a live dialog. This renders the window directly from view-model state instead, writing nothing.
+    /// </summary>
+    static void RenderCreateAvdForm(string outDir, AppServices services)
+    {
+        var emulators = new MainWindowViewModel(services).Pages.OfType<EmulatorsViewModel>().First();
+
+        // BeginCreate only scans the installed system images off disk — no mutation — and populates the form.
+        emulators.BeginCreateCommand.Execute(null);
+        PumpUntil(() => !emulators.IsCreating || emulators.Images.Count > 0, timeoutMs: 5_000);
+
+        var window = new CreateAvdWindow { DataContext = emulators };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "create_avd.png"));
         window.Close();
     }
 

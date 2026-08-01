@@ -42,6 +42,9 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     public event Action<OperationProgressViewModel>? OperationStarted;
 
+    /// <summary>Raised when the create form is ready to be shown — the shell opens it as a modal dialog.</summary>
+    public event Action? CreateRequested;
+
     public ObservableCollection<AvdViewModel> Avds { get; } = [];
 
     /// <summary>Emulators adb sees that aren't a known AVD — started outside Emuwren, or since deleted.</summary>
@@ -102,7 +105,15 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     [ObservableProperty] private string _newName = "";
     [ObservableProperty] private string _newDisplayName = "";
 
-    [ObservableProperty] private DeviceProfile? _selectedDevice;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDevicePreview))]
+    [NotifyPropertyChangedFor(nameof(HasMonitorPreview))]
+    [NotifyPropertyChangedFor(nameof(PreviewWidth))]
+    [NotifyPropertyChangedFor(nameof(PreviewHeight))]
+    [NotifyPropertyChangedFor(nameof(PreviewScreenText))]
+    [NotifyPropertyChangedFor(nameof(PreviewDiagonalText))]
+    private DeviceProfile? _selectedDevice;
+
     [ObservableProperty] private SystemImage? _selectedImage;
 
     [ObservableProperty] private string _newRamText = "";
@@ -112,6 +123,98 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     /// <summary>False when no system image is installed — creation can't proceed, so the form says so and
     /// points at the SDK page instead of offering a dead Create button.</summary>
     [ObservableProperty] private bool _hasImages;
+
+    // --- New-device preview ---
+    //
+    // The create dialog shows the selected device at a physical scale — pixels ÷ density gives inches — laid
+    // over a rectangle for the real monitor, so the device's size reads against something familiar. Both use
+    // one scale, chosen so the monitor fits the panel, which makes the device-to-monitor ratio true to life:
+    // a phone sits small on the screen, a desktop profile nearly fills it. The monitor size comes from the
+    // window (see <see cref="SetMonitor"/>); until it does, a fixed fallback scale draws the device alone.
+
+    /// <summary>The panel the monitor rectangle is fitted into, in on-screen pixels.</summary>
+    const double MonitorFitWidth = 300.0;
+    const double MonitorFitHeight = 236.0;
+
+    /// <summary>On-screen pixels per physical inch when no monitor size is known yet — enough that the
+    /// largest device profile (a 12" desktop) still fits the panel on its own.</summary>
+    const double FallbackPixelsPerInch = 20.0;
+
+    double _monitorWidthInches;
+    double _monitorHeightInches;
+
+    bool HasMonitor => _monitorWidthInches > 0 && _monitorHeightInches > 0;
+
+    /// <summary>Pixels per physical inch: sized to fit the monitor once known, else the fallback.</summary>
+    double PreviewScale => HasMonitor
+        ? Math.Min(MonitorFitWidth / _monitorWidthInches, MonitorFitHeight / _monitorHeightInches)
+        : FallbackPixelsPerInch;
+
+    /// <summary>True once a device is chosen, so the preview panel can hide until then.</summary>
+    public bool HasDevicePreview => SelectedDevice is not null;
+
+    /// <summary>True once the monitor's size is known, so its backdrop rectangle can show.</summary>
+    public bool HasMonitorPreview => HasMonitor && HasDevicePreview;
+
+    /// <summary>The monitor backdrop's on-screen width, at the shared scale.</summary>
+    public double MonitorPreviewWidth => HasMonitor ? _monitorWidthInches * PreviewScale : 0;
+
+    /// <summary>The monitor backdrop's on-screen height, at the shared scale.</summary>
+    public double MonitorPreviewHeight => HasMonitor ? _monitorHeightInches * PreviewScale : 0;
+
+    /// <summary>The device rectangle's on-screen width, at the shared scale.</summary>
+    public double PreviewWidth => DeviceInches(SelectedDevice?.Width) * PreviewScale;
+
+    /// <summary>The device rectangle's on-screen height, at the shared scale.</summary>
+    public double PreviewHeight => DeviceInches(SelectedDevice?.Height) * PreviewScale;
+
+    double DeviceInches(int? pixels)
+        => SelectedDevice is { Density: > 0 } device && pixels is { } px ? px / (double)device.Density : 0;
+
+    /// <summary>"1080 × 2400 · 420 dpi" for the chosen device, or blank.</summary>
+    public string PreviewScreenText => SelectedDevice?.ScreenSummary ?? "";
+
+    /// <summary>The device's diagonal in inches — its "screen size", e.g. "6.3″ diagonal".</summary>
+    public string PreviewDiagonalText
+    {
+        get
+        {
+            if (SelectedDevice is not { Density: > 0 } d) return "";
+            var diagonal = Math.Sqrt((double)d.Width * d.Width + (double)d.Height * d.Height) / d.Density;
+            return $"{diagonal.ToString("0.0", CultureInfo.InvariantCulture)}″ diagonal";
+        }
+    }
+
+    /// <summary>"On a ~24″ monitor" — names the backdrop's real diagonal, or blank until it's measured.</summary>
+    public string MonitorLabel
+    {
+        get
+        {
+            if (!HasMonitor) return "";
+            var diagonal = Math.Sqrt(_monitorWidthInches * _monitorWidthInches
+                                     + _monitorHeightInches * _monitorHeightInches);
+            return $"On a ~{diagonal.ToString("0", CultureInfo.InvariantCulture)}″ monitor";
+        }
+    }
+
+    /// <summary>
+    /// Record the monitor's physical size so the preview can draw it behind the device at a shared scale.
+    /// Called by the create window once it knows which screen it's on. Approximate by design — it uses the
+    /// screen's logical size (what Windows reports at 96 dpi), which is a good-enough yardstick, not an EDID
+    /// measurement.
+    /// </summary>
+    public void SetMonitor(double widthInches, double heightInches)
+    {
+        _monitorWidthInches = widthInches > 0 ? widthInches : 0;
+        _monitorHeightInches = heightInches > 0 ? heightInches : 0;
+
+        OnPropertyChanged(nameof(HasMonitorPreview));
+        OnPropertyChanged(nameof(MonitorPreviewWidth));
+        OnPropertyChanged(nameof(MonitorPreviewHeight));
+        OnPropertyChanged(nameof(MonitorLabel));
+        OnPropertyChanged(nameof(PreviewWidth));
+        OnPropertyChanged(nameof(PreviewHeight));
+    }
 
     // --- Configure tab (bound as text so partial input doesn't fight the user) ---
 
@@ -294,8 +397,14 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
         catch (Exception ex)
         {
+            IsCreating = false;
             Fail($"Couldn't read the installed system images: {ex.Message}");
+            return;
         }
+
+        // Open the modal now that the form is populated. IsCreating stays true for the dialog's lifetime;
+        // dropping it to false (here on failure, on Cancel, or once Create commits) is what closes it.
+        CreateRequested?.Invoke();
     }
 
     [RelayCommand]
@@ -351,9 +460,14 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
         catch (ArgumentException ex)
         {
+            // The form is still open — the error belongs beside the fields it's about.
             Fail(ex.Message);
             return;
         }
+
+        // Everything checks out, so close the modal before the progress checklist opens — a modal dialog
+        // would otherwise sit on top of it. From here on, success or failure is reported in that window.
+        IsCreating = false;
 
         var modal = new OperationProgressViewModel($"Creating an AVD called “{blueprint.Name}”");
         modal.Load(EmulatorService.PlanCreate(blueprint.Name));
@@ -365,7 +479,6 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
             var progress = new Progress<OperationStepProgress>(modal.Apply);
             var created = await AppServices.RunAsync(() => _services.Emulators.Create(blueprint, progress));
 
-            IsCreating = false;
             NewName = "";
             NewDisplayName = "";
             modal.Finish($"Created “{created}”.", OperationStepState.Done);

@@ -39,6 +39,9 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Raised when an operation wants its progress checklist shown in its own window.</summary>
     public event Action<OperationProgressViewModel>? OperationStarted;
 
+    /// <summary>Raised when the emulator page wants its new-device form shown as a modal dialog.</summary>
+    public event Action<EmulatorsViewModel>? CreateAvdRequested;
+
     /// <summary>Window title for a session: the product name plus the dev badge.</summary>
     public static string TitleFor() => "Emuwren" + AppProfile.DisplaySuffix;
 
@@ -79,6 +82,10 @@ public partial class MainWindowViewModel : ViewModelBase
         foreach (var page in Pages)
             if (page is IOperationHost host)
                 host.OperationStarted += modal => OperationStarted?.Invoke(modal);
+
+        // The emulator page raises its create dialog the same way — through the shell, so it needn't know a
+        // window exists.
+        emulators.CreateRequested += () => CreateAvdRequested?.Invoke(emulators);
 
         _ = CheckForUpdatesAsync();
     }
