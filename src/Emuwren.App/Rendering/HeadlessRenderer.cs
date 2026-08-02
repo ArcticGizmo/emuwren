@@ -322,14 +322,18 @@ internal static class HeadlessRenderer
     static void RenderDebugWindow(string outDir, AppServices services)
     {
         var debug = new DebugViewModel(services, "emulator-5554", "medium_phone_api36");
+        // The real stream is `adb logcat -v time` — "MM-DD HH:mm:ss.mmm L/Tag( pid): message". A spread of
+        // levels (plus an unparsed stack frame) shows the colour coding the Debug window applies.
         foreach (var line in new[]
                  {
-                     "10-31 09:15:02.114  1423  1423 I ActivityManager: Start proc com.android.systemui",
-                     "10-31 09:15:02.660  1423  1460 D WifiService: setWifiEnabled: true",
-                     "10-31 09:15:03.201  1902  1902 I chatty  : uid=1000 expire 4 lines",
-                     "10-31 09:15:03.884  1423  1441 W BatteryStatsService: power: 3.7V level: 100",
+                     "10-31 09:15:02.114 I/ActivityManager( 1423): Start proc com.android.systemui",
+                     "10-31 09:15:02.660 D/WifiService( 1460): setWifiEnabled: true",
+                     "10-31 09:15:03.201 V/chatty( 1902): uid=1000 expire 4 lines",
+                     "10-31 09:15:03.884 W/BatteryStatsService( 1441): power: 3.7V level: 100",
+                     "10-31 09:15:04.007 E/AndroidRuntime( 2210): FATAL EXCEPTION: main",
+                     "        at com.android.systemui.Boot.run(Boot.java:42)",
                  })
-            debug.Log.Add(Core.Emulator.LogcatLine.Parse(line));
+            debug.Ingest(line);
         foreach (var (k, v) in new[]
                  {
                      ("ro.product.model", "sdk_gphone64_x86_64"),

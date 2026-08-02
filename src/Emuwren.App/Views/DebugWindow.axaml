@@ -13,7 +13,7 @@
 
         <StackPanel Grid.Row="0" Spacing="10">
             <TextBlock Text="{Binding Title}" Classes="pagetitle" FontSize="16" />
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
                 <Button Grid.Column="0" Classes="primary" Content="Start logcat"
                         Padding="12,6" FontSize="12"
                         Command="{Binding StartLogcatCommand}"
@@ -24,32 +24,34 @@
                         IsVisible="{Binding IsLogging}" />
                 <ComboBox Grid.Column="1" ItemsSource="{Binding LogLevels}"
                           SelectedItem="{Binding LogLevel}" MinWidth="110" />
-                <TextBox Grid.Column="2" Text="{Binding LogSearch}"
+                <CheckBox Grid.Column="2" Content="Wrap" IsChecked="{Binding WordWrap}"
+                          Foreground="{StaticResource FgBrush}"
+                          ToolTip.Tip="Wrap long lines instead of scrolling them sideways" />
+                <TextBox Grid.Column="3" Text="{Binding LogSearch}"
                          PlaceholderText="Filter by tag or message" />
-                <Button Grid.Column="3" Classes="secondary" Content="Clear"
+                <Button Grid.Column="4" Classes="secondary" Content="↓ Bottom"
+                        Padding="12,6" FontSize="12"
+                        ToolTip.Tip="Jump to the newest line and follow the tail"
+                        Command="{Binding JumpToBottomCommand}" />
+                <Button Grid.Column="5" Classes="secondary" Content="Clear"
                         Padding="12,6" FontSize="12"
                         Command="{Binding ClearLogCommand}" />
             </Grid>
         </StackPanel>
 
-        <Border Grid.Row="1" Background="#18000000" CornerRadius="8" Padding="8,6"
+        <Border Grid.Row="1" Background="#18000000" CornerRadius="8" Padding="4"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
-                <ItemsControl ItemsSource="{Binding Log}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <VirtualizingStackPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Raw}" Classes="mono" FontSize="11"
-                                       Foreground="{StaticResource MutedBrush}"
-                                       TextWrapping="NoWrap" />
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+            <!-- A read-only multiline TextBox: a stock control, so no compositor surprises, and it gives
+                 native multiline selection, copy, and a horizontal pan while dragging a selection. The
+                 code-behind fills its text from the view-model on a throttle and follows the tail. -->
+            <TextBox x:Name="LogBox"
+                     IsReadOnly="True" AcceptsReturn="True" IsUndoEnabled="False"
+                     Background="Transparent" BorderThickness="0"
+                     Foreground="{StaticResource FgBrush}"
+                     FontFamily="Cascadia Code, Consolas, monospace" FontSize="12"
+                     TextWrapping="NoWrap"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
         </Border>
 
         <StackPanel Grid.Row="2" Spacing="8">

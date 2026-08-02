@@ -33,11 +33,29 @@ public partial class DebugViewModel : ViewModelBase
     /// <summary>The window title, e.g. "medium_phone_api36 — Debug".</summary>
     public string Title => $"{DeviceName} — Debug";
 
-    public ObservableCollection<LogcatLine> Log { get; } = [];
+    /// <summary>
+    /// The lines currently shown, after filtering. The view builds the log viewer's text from these; it
+    /// refreshes on a throttle off the events below rather than binding, so a chatty stream doesn't rebuild
+    /// the whole text per line.
+    /// </summary>
+    readonly List<LogLineViewModel> _visible = [];
+    public IReadOnlyList<LogLineViewModel> VisibleLines => _visible;
+
+    /// <summary>The tail changed (a line arrived, or old ones fell off the cap) — refresh if following.</summary>
+    public event Action? LogAppended;
+
+    /// <summary>The visible set changed wholesale (filter change or clear) — rebuild the text now.</summary>
+    public event Action? LogReset;
+
+    /// <summary>Scroll the log viewer to the newest line (and resume following it).</summary>
+    public event Action? ScrollToEndRequested;
 
     [ObservableProperty] private bool _isLogging;
     [ObservableProperty] private string _logSearch = "";
     [ObservableProperty] private LogLevel _logLevel = LogLevel.Verbose;
+
+    /// <summary>Wrap long lines instead of scrolling them horizontally. Bound to the toolbar toggle.</summary>
+    [ObservableProperty] private bool _wordWrap;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMessage))]
@@ -99,7 +117,8 @@ public partial class DebugViewModel : ViewModelBase
     private async Task ClearLogAsync()
     {
         _log.Clear();
-        Log.Clear();
+        _visible.Clear();
+        LogReset?.Invoke();
 
         // Also clear the device's own buffer, or a restart replays everything just cleared.
         try { await AppServices.RunAsync(() => _services.Adb.ClearLogcat(_serial)); }
@@ -123,8 +142,14 @@ public partial class DebugViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Feed one raw logcat line through the same path the live stream uses — parse, cap, filter. Public so
+    /// the headless renderer can pose a log without a real device.
+    /// </summary>
+    public void Ingest(string rawLine) => Append(LogcatLine.Parse(rawLine), _services.Settings.Get().LogcatBufferLines);
+
+    /// <summary>
     /// Add a line to the history and, if it passes the filters, to the view. The history is capped so a
-    /// chatty device can't grow the process without limit.
+    /// chatty device can't grow the process without limit; the same trim falls off the visible view.
     /// </summary>
     void Append(LogcatLine line, int cap)
     {
@@ -133,11 +158,18 @@ public partial class DebugViewModel : ViewModelBase
         {
             var excess = _log.Count - cap;
             _log.RemoveRange(0, excess);
-            while (Log.Count > 0 && excess-- > 0) Log.RemoveAt(0);
+            _visible.RemoveRange(0, Math.Min(excess, _visible.Count));
         }
 
-        if (line.Matches(LogLevel, LogSearch)) Log.Add(line);
+        if (line.Matches(LogLevel, LogSearch))
+            _visible.Add(new LogLineViewModel(line));
+
+        LogAppended?.Invoke();
     }
+
+    /// <summary>Scroll the log to its newest line — the view does the scrolling; this just asks.</summary>
+    [RelayCommand]
+    private void JumpToBottom() => ScrollToEndRequested?.Invoke();
 
     partial void OnLogSearchChanged(string value) => ReapplyLogFilter();
     partial void OnLogLevelChanged(LogLevel value) => ReapplyLogFilter();
@@ -145,9 +177,10 @@ public partial class DebugViewModel : ViewModelBase
     /// <summary>Re-derive the visible log from the full history, so loosening a filter brings lines back.</summary>
     void ReapplyLogFilter()
     {
-        Log.Clear();
+        _visible.Clear();
         foreach (var line in _log)
-            if (line.Matches(LogLevel, LogSearch)) Log.Add(line);
+            if (line.Matches(LogLevel, LogSearch)) _visible.Add(new LogLineViewModel(line));
+        LogReset?.Invoke();
     }
 
     /// <summary>Stop the stream. Called by the window when it closes.</summary>
