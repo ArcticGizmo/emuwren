@@ -407,23 +407,28 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
 
         // A config.ini is a few KB — a synchronous read here (like reading Hardware off the loaded AvdInfo)
-        // keeps selection instant without a round-trip. Live keys first, then the commented-out ones, both
-        // as editable rows so a commented key can be tweaked or re-enabled in place. Each row carries the
-        // schema so it can validate its value and describe its key.
+        // keeps selection instant without a round-trip. Live and commented keys are read separately, both as
+        // editable rows so a commented key can be tweaked or re-enabled in place, then listed alphabetically
+        // together so a key sits in the same spot whether or not it's commented. Each row carries the schema
+        // so it can validate its value and describe its key.
         _hardwareSchema = _services.Emulators.HardwareSchema();
         var snapshot = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
+        var rows = new List<ConfigEntryViewModel>();
 
         foreach (var e in _services.Emulators.Store.ReadConfig(avd.Name))
         {
-            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value, _hardwareSchema) { IsExisting = true });
+            rows.Add(new ConfigEntryViewModel(e.Key, e.Value, _hardwareSchema) { IsExisting = true });
             snapshot[e.Key] = (e.Value, false);
         }
         foreach (var e in _services.Emulators.Store.ReadCommentedConfig(avd.Name))
         {
-            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value, _hardwareSchema)
+            rows.Add(new ConfigEntryViewModel(e.Key, e.Value, _hardwareSchema)
                 { IsExisting = true, IsCommented = true });
             snapshot[e.Key] = (e.Value, true);
         }
+
+        foreach (var row in rows.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase))
+            ConfigKeys.Add(row);
 
         _configSnapshot = snapshot;
         RefilterConfig();

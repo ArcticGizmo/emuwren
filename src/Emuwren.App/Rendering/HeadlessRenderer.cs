@@ -85,18 +85,15 @@ internal static class HeadlessRenderer
                         }
 
                         // The editor: the top view (hardware fields, Open-config button, Save/Cancel), then
-                        // a second frame with the advanced section open, showing schema validation (a bad
-                        // value flagged red) and a commented-out row. BeginEdit only flips a flag — no I/O.
+                        // a second frame with the advanced section open, showing schema validation — a bad
+                        // value flagged red on a real (bottom-of-the-alphabet, so in frame) key. Mutating a
+                        // loaded row, not adding one, so it flows through the search projection the list binds
+                        // to. BeginEdit only flips a flag — no I/O.
                         detail.BeginEditCommand.Execute(null);
                         Capture(vm, Path.Combine(outDir, "main_emulators_edit.png"));
 
-                        var schema = services.Emulators.HardwareSchema();
-                        detail.ConfigKeys.Add(
-                            new ConfigEntryViewModel("hw.ramSize", "oops", schema) { IsExisting = true });   // type error → red
-                        detail.ConfigKeys.Add(
-                            new ConfigEntryViewModel("hw.lcd.density", "999", schema) { IsExisting = true }); // off-enum → amber
-                        detail.ConfigKeys.Add(
-                            new ConfigEntryViewModel("hw.keyboard", "no", schema) { IsExisting = true, IsCommented = true });
+                        if (detail.ConfigKeys.FirstOrDefault(e => e.Name == "vm.heapSize") is { } heap)
+                            heap.Value = "oops"; // fails its whole-number type → red
                         CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit_advanced.png"));
 
                         // The search box, filtered — camelCase/dotted keys matched by words.

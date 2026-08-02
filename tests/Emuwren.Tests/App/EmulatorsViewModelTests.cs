@@ -318,6 +318,26 @@ public class EmulatorsViewModelTests
     }
 
     [Fact]
+    public async Task Config_keys_are_listed_alphabetically_with_commented_ones_interleaved()
+    {
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            // Live and commented keys, out of alphabetical order in the file.
+            home.Add("medium_phone",
+                config: "hw.ramSize=2048\n#hw.gpu.mode=auto\nhw.keyboard=yes\n#abi.type=x86_64\n");
+            await Select(vm, "medium_phone");
+
+            var names = vm.ConfigKeys.Select(e => e.Name).ToList();
+
+            Assert.Equal(names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(), names);
+            // A commented key sits in its alphabetical place, not shunted to the end.
+            Assert.True(names.IndexOf("abi.type") < names.IndexOf("hw.keyboard"));
+        }
+    }
+
+    [Fact]
     public async Task Searching_the_advanced_keys_filters_the_visible_list()
     {
         var (vm, _, home, store) = Build();
