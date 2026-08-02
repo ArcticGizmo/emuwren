@@ -309,8 +309,16 @@
                                   IsEnabled="{Binding CanEditHardware}">
                             <StackPanel Spacing="10" Margin="0,10,0,0">
                                 <TextBlock Classes="help"
-                                           Text="Every key in this AVD's config.ini. Edit a value, add a key, or comment one out — a commented key stays here (greyed) and is kept in the file as “#key=value” so it can be tweaked or re-enabled, never deleted. The write is surgical, so untouched keys and existing comments survive, and the original is kept as config.ini.emuwren.bak." />
-                                <ItemsControl ItemsSource="{Binding ConfigKeys}">
+                                           Text="Every key in this AVD's config.ini. Edit a value, add a key, or comment one out — a commented key stays here (greyed) and is kept in the file as “#key=value” so it can be tweaked or re-enabled, never deleted. Values are checked against the emulator's schema; hover a key for its type and description. The write is surgical, so untouched keys and existing comments survive, and the original is kept as config.ini.emuwren.bak." />
+
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                    <TextBox Grid.Column="0" Text="{Binding ConfigSearch}"
+                                             PlaceholderText="Search keys — e.g. “gpu mode”, “sensor”, “ram”" />
+                                    <TextBlock Grid.Column="1" Text="{Binding ConfigFilterSummary}"
+                                               Classes="help" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding VisibleConfigKeys}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ConfigEntryViewModel">
                                             <StackPanel Spacing="2" Margin="0,0,0,6">

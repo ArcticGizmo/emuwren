@@ -318,6 +318,49 @@ public class EmulatorsViewModelTests
     }
 
     [Fact]
+    public async Task Searching_the_advanced_keys_filters_the_visible_list()
+    {
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            home.Add("medium_phone");
+            await Select(vm, "medium_phone");
+
+            var total = vm.ConfigKeys.Count;
+            Assert.Equal(total, vm.VisibleConfigKeys.Count); // everything shown to begin with
+
+            vm.ConfigSearch = "gpu";
+
+            Assert.NotEmpty(vm.VisibleConfigKeys);
+            Assert.True(vm.VisibleConfigKeys.Count < total);
+            Assert.All(vm.VisibleConfigKeys, e => Assert.Contains("gpu", e.Name));
+            Assert.Contains(vm.VisibleConfigKeys, e => e.Name == "hw.gpu.mode");
+
+            vm.ConfigSearch = ""; // clearing brings them all back
+            Assert.Equal(total, vm.VisibleConfigKeys.Count);
+        }
+    }
+
+    [Fact]
+    public async Task A_newly_added_key_shows_even_under_an_active_search()
+    {
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            home.Add("medium_phone");
+            await Select(vm, "medium_phone");
+            vm.ConfigSearch = "gpu";
+
+            vm.AddConfigKeyCommand.Execute(null);
+
+            // The blank new row is visible despite the search, so it can actually be typed into.
+            Assert.Contains(vm.VisibleConfigKeys, e => e.Name.Length == 0);
+        }
+    }
+
+    [Fact]
     public async Task A_commented_key_loads_flagged_and_can_be_uncommented()
     {
         var (vm, _, home, store) = Build();

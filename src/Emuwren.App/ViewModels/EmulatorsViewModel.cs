@@ -271,9 +271,37 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     /// <summary>
     /// Every config.ini key of the selected AVD, editable — live keys and commented-out ones alike, the
     /// latter flagged <see cref="ConfigEntryViewModel.IsCommented"/> so they can be toggled in place.
-    /// Populated on selection change.
+    /// Populated on selection change. The editor shows <see cref="VisibleConfigKeys"/>, this list's search
+    /// projection.
     /// </summary>
     public ObservableCollection<ConfigEntryViewModel> ConfigKeys { get; } = [];
+
+    /// <summary>The config keys the search matches — what the advanced editor actually lists.</summary>
+    public ObservableCollection<ConfigEntryViewModel> VisibleConfigKeys { get; } = [];
+
+    /// <summary>The advanced editor's search box; matches key names and descriptions, camelCase-aware.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConfigFilterSummary))]
+    private string _configSearch = "";
+
+    /// <summary>"12 of 156 keys" while a search is active, blank otherwise.</summary>
+    public string ConfigFilterSummary => ConfigSearch.Trim().Length == 0
+        ? ""
+        : $"{VisibleConfigKeys.Count} of {ConfigKeys.Count} keys";
+
+    partial void OnConfigSearchChanged(string value) => RefilterConfig();
+
+    /// <summary>Re-derive <see cref="VisibleConfigKeys"/> from the search. Blank-named (new) rows always show.</summary>
+    void RefilterConfig()
+    {
+        VisibleConfigKeys.Clear();
+        foreach (var entry in ConfigKeys)
+            if (entry.Name.Trim().Length == 0
+                || ConfigKeySearch.Matches(entry.Name, entry.Spec?.Description, ConfigSearch))
+                VisibleConfigKeys.Add(entry);
+
+        OnPropertyChanged(nameof(ConfigFilterSummary));
+    }
 
     /// <summary>Each key's value and comment state as last read, to diff against on save.</summary>
     IReadOnlyDictionary<string, (string Value, bool Commented)> _configSnapshot =
@@ -370,9 +398,11 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     void LoadConfigKeys(AvdViewModel? avd)
     {
         ConfigKeys.Clear();
+        ConfigSearch = "";
         if (avd is null)
         {
             _configSnapshot = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
+            RefilterConfig();
             return;
         }
 
@@ -396,6 +426,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
 
         _configSnapshot = snapshot;
+        RefilterConfig();
     }
 
     void LoadHardware(AvdViewModel? avd)
@@ -700,7 +731,12 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     /// <summary>Add a blank live row to the advanced editor for a brand-new key.</summary>
     [RelayCommand]
-    private void AddConfigKey() => ConfigKeys.Add(new ConfigEntryViewModel("", "", _hardwareSchema));
+    private void AddConfigKey()
+    {
+        var entry = new ConfigEntryViewModel("", "", _hardwareSchema);
+        ConfigKeys.Add(entry);
+        VisibleConfigKeys.Add(entry); // a new blank row always shows, even under an active search
+    }
 
     /// <summary>
     /// Toggle a key between live and commented-out, in place — the row stays visible and editable either

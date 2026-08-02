@@ -98,6 +98,11 @@ internal static class HeadlessRenderer
                         detail.ConfigKeys.Add(
                             new ConfigEntryViewModel("hw.keyboard", "no", schema) { IsExisting = true, IsCommented = true });
                         CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit_advanced.png"));
+
+                        // The search box, filtered — camelCase/dotted keys matched by words.
+                        detail.ConfigSearch = "gpu";
+                        CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit_search.png"));
+                        detail.ConfigSearch = "";
                         detail.CancelEditCommand.Execute(null);
                     }
 
