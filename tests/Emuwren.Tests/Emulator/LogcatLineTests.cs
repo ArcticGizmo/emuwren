@@ -126,4 +126,15 @@ public class LogcatLineTests
         Assert.Equal("I", LogcatLine.Parse(Real).LevelLetter);
         Assert.Equal(" ", LogcatLine.Parse("garbage").LevelLetter);
     }
+
+    [Fact]
+    public void The_timestamp_renders_in_iso_order_with_the_supplied_year()
+    {
+        // logcat omits the year, so the caller supplies it; the rest is already big-endian.
+        Assert.Equal("2026-07-27 21:04:11.123", LogcatLine.Parse(Real).ToIso(2026));
+    }
+
+    [Fact]
+    public void An_unparsed_line_has_no_iso_timestamp()
+        => Assert.Equal("", LogcatLine.Parse("        at com.example.Thing.run(Thing.java:42)").ToIso(2026));
 }

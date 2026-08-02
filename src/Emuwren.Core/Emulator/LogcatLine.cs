@@ -76,6 +76,13 @@ public sealed record LogcatLine(
             || Message.Contains(search, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The timestamp in ISO-8601 calendar order — <c>YYYY-MM-DD HH:mm:ss.fff</c>. logcat's <c>-v time</c>
+    /// prints <c>MM-DD HH:mm:ss.mmm</c>: already big-endian, but with no year, so <paramref name="year"/>
+    /// (the app passes the current local year) is prepended. Empty when the line carried no timestamp.
+    /// </summary>
+    public string ToIso(int year) => Timestamp.Length > 0 ? $"{year:D4}-{Timestamp}" : "";
+
     /// <summary>The single letter Android uses, for the compact display.</summary>
     public string LevelLetter => Level switch
     {
