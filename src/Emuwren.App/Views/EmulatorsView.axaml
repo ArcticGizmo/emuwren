@@ -14,6 +14,17 @@
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
             <Setter Property="FontStyle" Value="Italic" />
         </Style>
+        <!-- A value that fails its schema type: a red border on the box, matching the message below it. -->
+        <Style Selector="TextBox.invalid">
+            <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+        </Style>
+        <!-- The per-row validation message: amber for a warning, red when it's a hard error. -->
+        <Style Selector="TextBlock.issue">
+            <Setter Property="Foreground" Value="{StaticResource WarnBrush}" />
+        </Style>
+        <Style Selector="TextBlock.issue.err">
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+        </Style>
     </UserControl.Styles>
 
     <Grid Margin="32,28,32,24" RowDefinitions="Auto,*,Auto" RowSpacing="14">
@@ -302,29 +313,38 @@
                                 <ItemsControl ItemsSource="{Binding ConfigKeys}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ConfigEntryViewModel">
-                                            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8"
-                                                  Margin="0,0,0,6"
-                                                  Classes.commented="{Binding IsCommented}">
-                                                <TextBox Grid.Column="0" Text="{Binding Name}"
-                                                         Classes="mono" FontSize="12"
-                                                         IsReadOnly="{Binding IsExisting}"
-                                                         PlaceholderText="key" />
-                                                <TextBox Grid.Column="1" Text="{Binding Value}"
-                                                         Classes="mono" FontSize="12"
-                                                         PlaceholderText="value" />
-                                                <Button Grid.Column="2" Classes="secondary"
-                                                        Content="Comment out" Padding="10,6" FontSize="12"
-                                                        IsVisible="{Binding !IsCommented}"
-                                                        ToolTip.Tip="Comment this key out — kept as “#key=value” and ignored by the emulator"
-                                                        Command="{Binding $parent[ItemsControl].DataContext.ToggleCommentCommand}"
-                                                        CommandParameter="{Binding}" />
-                                                <Button Grid.Column="2" Classes="secondary"
-                                                        Content="Uncomment" Padding="10,6" FontSize="12"
-                                                        IsVisible="{Binding IsCommented}"
-                                                        ToolTip.Tip="Re-enable this key"
-                                                        Command="{Binding $parent[ItemsControl].DataContext.ToggleCommentCommand}"
-                                                        CommandParameter="{Binding}" />
-                                            </Grid>
+                                            <StackPanel Spacing="2" Margin="0,0,0,6">
+                                                <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8"
+                                                      Classes.commented="{Binding IsCommented}">
+                                                    <TextBox Grid.Column="0" Text="{Binding Name}"
+                                                             Classes="mono" FontSize="12"
+                                                             IsReadOnly="{Binding IsExisting}"
+                                                             ToolTip.Tip="{Binding Hint}"
+                                                             PlaceholderText="key" />
+                                                    <TextBox Grid.Column="1" Text="{Binding Value}"
+                                                             Classes="mono" FontSize="12"
+                                                             Classes.invalid="{Binding IsError}"
+                                                             ToolTip.Tip="{Binding Hint}"
+                                                             PlaceholderText="value" />
+                                                    <Button Grid.Column="2" Classes="secondary"
+                                                            Content="Comment out" Padding="10,6" FontSize="12"
+                                                            IsVisible="{Binding !IsCommented}"
+                                                            ToolTip.Tip="Comment this key out — kept as “#key=value” and ignored by the emulator"
+                                                            Command="{Binding $parent[ItemsControl].DataContext.ToggleCommentCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Grid.Column="2" Classes="secondary"
+                                                            Content="Uncomment" Padding="10,6" FontSize="12"
+                                                            IsVisible="{Binding IsCommented}"
+                                                            ToolTip.Tip="Re-enable this key"
+                                                            Command="{Binding $parent[ItemsControl].DataContext.ToggleCommentCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                </Grid>
+                                                <!-- Schema check: red for a type mismatch, amber for an
+                                                     off-enum value. Only for live, known keys. -->
+                                                <TextBlock Text="{Binding Issue}" IsVisible="{Binding HasIssue}"
+                                                           Classes="issue" Classes.err="{Binding IsError}"
+                                                           FontSize="11" Margin="4,0,0,0" TextWrapping="Wrap" />
+                                            </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

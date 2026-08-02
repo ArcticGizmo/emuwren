@@ -279,6 +279,9 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     IReadOnlyDictionary<string, (string Value, bool Commented)> _configSnapshot =
         new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
 
+    /// <summary>The emulator's config.ini schema, loaded with the keys so each row can validate against it.</summary>
+    HardwareSchema _hardwareSchema = HardwareSchema.Empty;
+
     /// <summary>Where the last screenshot went, so the message can name it.</summary>
     [ObservableProperty] private string _screenshotPath = "";
 
@@ -375,17 +378,20 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
         // A config.ini is a few KB — a synchronous read here (like reading Hardware off the loaded AvdInfo)
         // keeps selection instant without a round-trip. Live keys first, then the commented-out ones, both
-        // as editable rows so a commented key can be tweaked or re-enabled in place.
+        // as editable rows so a commented key can be tweaked or re-enabled in place. Each row carries the
+        // schema so it can validate its value and describe its key.
+        _hardwareSchema = _services.Emulators.HardwareSchema();
         var snapshot = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
 
         foreach (var e in _services.Emulators.Store.ReadConfig(avd.Name))
         {
-            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value) { IsExisting = true });
+            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value, _hardwareSchema) { IsExisting = true });
             snapshot[e.Key] = (e.Value, false);
         }
         foreach (var e in _services.Emulators.Store.ReadCommentedConfig(avd.Name))
         {
-            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value) { IsExisting = true, IsCommented = true });
+            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value, _hardwareSchema)
+                { IsExisting = true, IsCommented = true });
             snapshot[e.Key] = (e.Value, true);
         }
 
@@ -694,7 +700,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     /// <summary>Add a blank live row to the advanced editor for a brand-new key.</summary>
     [RelayCommand]
-    private void AddConfigKey() => ConfigKeys.Add(new ConfigEntryViewModel("", ""));
+    private void AddConfigKey() => ConfigKeys.Add(new ConfigEntryViewModel("", "", _hardwareSchema));
 
     /// <summary>
     /// Toggle a key between live and commented-out, in place — the row stays visible and editable either
@@ -827,6 +833,14 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
             return;
         }
 
+        // A live config key whose value doesn't fit its schema type blocks the save — comment the row out to
+        // park a value that isn't valid yet. Enum warnings don't block.
+        if (ConfigKeys.FirstOrDefault(e => !e.IsCommented && e.HasIssue && e.IsError) is { } invalid)
+        {
+            Fail($"“{invalid.Name}” isn't valid: {invalid.Issue}");
+            return;
+        }
+
         var edits = BuildConfigEdits();
 
         try
@@ -956,10 +970,20 @@ public sealed record DevicePropertyViewModel(string Name, string Value);
 /// One editable config.ini key on the Configure tab's advanced editor. <see cref="IsExisting"/> is false
 /// for a row the user just added, which the view lets them name; existing keys keep their name read-only.
 /// </summary>
-public sealed partial class ConfigEntryViewModel(string name, string value) : ObservableObject
+public sealed partial class ConfigEntryViewModel : ObservableObject
 {
-    [ObservableProperty] private string _name = name;
-    [ObservableProperty] private string _value = value;
+    readonly HardwareSchema _schema;
+
+    public ConfigEntryViewModel(string name, string value, HardwareSchema? schema = null)
+    {
+        _schema = schema ?? HardwareSchema.Empty;
+        _name = name;
+        _value = value;
+        Revalidate();
+    }
+
+    [ObservableProperty] private string _name;
+    [ObservableProperty] private string _value;
 
     /// <summary>
     /// True when the key is commented out — kept in the file as <c>#key=value</c> and ignored by the
@@ -969,4 +993,70 @@ public sealed partial class ConfigEntryViewModel(string name, string value) : Ob
 
     /// <summary>True if the key was read from the file, false if the user just added the row.</summary>
     public bool IsExisting { get; init; }
+
+    // --- Schema (from the emulator's hardware-properties.ini) ---
+
+    /// <summary>This key's schema entry, or null if it isn't a known hardware property.</summary>
+    public HardwareProperty? Spec => _schema.Get(Name);
+
+    /// <summary>True when the key is in the schema — so the row can show its type and description.</summary>
+    public bool HasSpec => Spec is not null;
+
+    /// <summary>Type, default, allowed values and description — the row's tooltip. Null for unknown keys.</summary>
+    public string? Hint
+    {
+        get
+        {
+            if (Spec is not { } s) return null;
+
+            var head = s.Default is { Length: > 0 } d ? $"{TypeLabel(s.Type)} · default {d}" : TypeLabel(s.Type);
+            if (s.Enum.Count > 0) head += $"\nOptions: {string.Join(", ", s.Enum)}";
+            if (s.Description is { Length: > 0 } desc) head += $"\n{desc}";
+            return head;
+        }
+    }
+
+    /// <summary>The validation message, or null when the value is fine (or the row is commented/unknown).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasIssue))]
+    private string? _issue;
+
+    /// <summary>True when <see cref="Issue"/> is a hard error (a type mismatch) rather than a soft warning.</summary>
+    [ObservableProperty] private bool _isError;
+
+    public bool HasIssue => Issue is { Length: > 0 };
+
+    partial void OnNameChanged(string value)
+    {
+        OnPropertyChanged(nameof(Spec));
+        OnPropertyChanged(nameof(HasSpec));
+        OnPropertyChanged(nameof(Hint));
+        Revalidate();
+    }
+
+    partial void OnValueChanged(string value) => Revalidate();
+    partial void OnIsCommentedChanged(bool value) => Revalidate();
+
+    /// <summary>Re-check the value against its schema. Commented and unknown keys have nothing to flag.</summary>
+    void Revalidate()
+    {
+        if (IsCommented || Spec is not { } spec)
+        {
+            Issue = null;
+            IsError = false;
+            return;
+        }
+
+        var result = spec.Validate(Value);
+        Issue = result.Message;
+        IsError = result.Status == HardwareValueStatus.Error;
+    }
+
+    static string TypeLabel(HardwarePropertyType type) => type switch
+    {
+        HardwarePropertyType.Boolean => "yes / no",
+        HardwarePropertyType.Integer => "whole number",
+        HardwarePropertyType.DiskSize => "size, e.g. 512M",
+        _ => "text",
+    };
 }

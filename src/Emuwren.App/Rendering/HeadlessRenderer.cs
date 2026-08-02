@@ -85,11 +85,18 @@ internal static class HeadlessRenderer
                         }
 
                         // The editor: the top view (hardware fields, Open-config button, Save/Cancel), then
-                        // a second frame with the advanced section open and a key posed commented so its
-                        // greyed row shows. BeginEdit only flips a flag — no I/O, no mutation.
+                        // a second frame with the advanced section open, showing schema validation (a bad
+                        // value flagged red) and a commented-out row. BeginEdit only flips a flag — no I/O.
                         detail.BeginEditCommand.Execute(null);
                         Capture(vm, Path.Combine(outDir, "main_emulators_edit.png"));
-                        if (detail.ConfigKeys.Count > 0) detail.ConfigKeys[^1].IsCommented = true;
+
+                        var schema = services.Emulators.HardwareSchema();
+                        detail.ConfigKeys.Add(
+                            new ConfigEntryViewModel("hw.ramSize", "oops", schema) { IsExisting = true });   // type error → red
+                        detail.ConfigKeys.Add(
+                            new ConfigEntryViewModel("hw.lcd.density", "999", schema) { IsExisting = true }); // off-enum → amber
+                        detail.ConfigKeys.Add(
+                            new ConfigEntryViewModel("hw.keyboard", "no", schema) { IsExisting = true, IsCommented = true });
                         CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit_advanced.png"));
                         detail.CancelEditCommand.Execute(null);
                     }
