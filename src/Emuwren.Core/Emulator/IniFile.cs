@@ -88,6 +88,26 @@ public sealed class IniFile
     }
 
     /// <summary>
+    /// Upsert <paramref name="key"/> to a live <c>key=value</c> line or a commented <c>#key=value</c> one,
+    /// replacing whichever form already exists — so toggling a key between enabled and commented rewrites the
+    /// same line rather than leaving a stale duplicate. Appends if the key is present in neither form.
+    /// </summary>
+    public void SetLine(string key, string value, bool commented)
+    {
+        for (var i = 0; i < _lines.Count; i++)
+        {
+            if (SplitAny(_lines[i]) is not { } found || !Same(found.Key, key)) continue;
+
+            // Keep the key's original spelling; only its value and comment state change.
+            _lines[i] = commented ? $"#{found.Key}={value}" : $"{found.Key}={value}";
+            return;
+        }
+
+        while (_lines.Count > 0 && _lines[^1].Trim().Length == 0) _lines.RemoveAt(_lines.Count - 1);
+        _lines.Add(commented ? $"#{key}={value}" : $"{key}={value}");
+    }
+
+    /// <summary>
     /// The commented-out <c>key=value</c> lines, in file order — a line whose first non-space character is
     /// <c>#</c> or <c>;</c> and whose remainder (after the marker) parses as <c>key=value</c>. Prose comments
     /// with no '=' are skipped, so this returns only settings that were commented out, not every comment.
@@ -131,6 +151,24 @@ public sealed class IniFile
         if (equals <= 0) return null;
 
         return (line[..equals].Trim(), line[(equals + 1)..].Trim());
+    }
+
+    /// <summary>
+    /// Split a line into key, value and whether it's commented — recognising both a live <c>key=value</c>
+    /// and a <c>#</c>/<c>;</c>-commented one. Null for blank lines and prose comments (no <c>=</c>).
+    /// </summary>
+    static (string Key, string Value, bool Commented)? SplitAny(string line)
+    {
+        var trimmed = line.TrimStart();
+        if (trimmed.Length == 0) return null;
+
+        var commented = trimmed[0] is '#' or ';';
+        var body = commented ? trimmed[1..].TrimStart() : trimmed;
+
+        var equals = body.IndexOf('=');
+        if (equals <= 0) return null;
+
+        return (body[..equals].Trim(), body[(equals + 1)..].Trim(), commented);
     }
 
     static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

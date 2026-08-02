@@ -174,6 +174,42 @@ public class IniFileTests
     }
 
     [Fact]
+    public void SetLine_commented_turns_a_live_key_into_a_comment_in_place()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        ini.SetLine("hw.ramSize", "2048", commented: true);
+
+        Assert.Null(ini.Get("hw.ramSize"));                 // no longer live
+        Assert.Contains("#hw.ramSize=2048", ini.ToText());  // commented, in place
+        Assert.Equal(6, ini.Keys.Count);                    // one fewer live key
+    }
+
+    [Fact]
+    public void SetLine_live_uncomments_a_commented_key_without_duplicating_it()
+    {
+        var ini = IniFile.Parse("#hw.ramSize=2048\nhw.keyboard=yes");
+
+        ini.SetLine("hw.ramSize", "4096", commented: false);
+
+        var text = ini.ToText();
+        Assert.Equal("4096", ini.Get("hw.ramSize"));  // now live, new value
+        Assert.DoesNotContain("#hw.ramSize", text);   // the commented line is replaced, not left behind
+    }
+
+    [Fact]
+    public void SetLine_appends_a_key_that_is_in_neither_form()
+    {
+        var ini = IniFile.Parse("hw.keyboard=yes");
+
+        ini.SetLine("new.key", "1", commented: false);
+        ini.SetLine("off.key", "2", commented: true);
+
+        Assert.Equal("1", ini.Get("new.key"));
+        Assert.Contains("#off.key=2", ini.ToText());
+    }
+
+    [Fact]
     public void A_round_trip_with_no_edits_is_byte_identical()
     {
         var text = Sample.ReplaceLineEndings() + Environment.NewLine;

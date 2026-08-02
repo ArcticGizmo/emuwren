@@ -321,14 +321,12 @@ public class AvdStoreTests
         using var home = new TempAvdHome();
         home.Add("phone");
 
-        var before = IniFile.Parse(File.ReadAllText(home.ConfigPath("phone"))).Get("hw.gpu.mode");
-
-        home.Store.SaveConfig("phone", new Dictionary<string, string?>
-        {
-            ["hw.ramSize"] = "4096",    // change
-            ["new.key"] = "value",      // add
-            ["hw.gpu.mode"] = null,     // comment out
-        });
+        home.Store.SaveConfig("phone",
+        [
+            new ConfigEdit("hw.ramSize", "4096", Commented: false),   // change
+            new ConfigEdit("new.key", "value", Commented: false),     // add
+            new ConfigEdit("hw.gpu.mode", "auto", Commented: true),   // comment out, value kept
+        ]);
 
         var text = File.ReadAllText(home.ConfigPath("phone"));
         var config = IniFile.Parse(text);
@@ -336,7 +334,22 @@ public class AvdStoreTests
         Assert.Equal("value", config.Get("new.key"));
         // Commented out rather than deleted — no longer a live key, but its value survives in the file.
         Assert.Null(config.Get("hw.gpu.mode"));
-        Assert.Contains($"#hw.gpu.mode={before}", text);
+        Assert.Contains("#hw.gpu.mode=auto", text);
+    }
+
+    [Fact]
+    public void SaveConfig_uncommenting_a_key_replaces_the_commented_line()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+
+        // Comment it out, then bring it back live — the '#' line must become live, not spawn a duplicate.
+        home.Store.SaveConfig("phone", [new ConfigEdit("hw.gpu.mode", "auto", Commented: true)]);
+        home.Store.SaveConfig("phone", [new ConfigEdit("hw.gpu.mode", "host", Commented: false)]);
+
+        var text = File.ReadAllText(home.ConfigPath("phone"));
+        Assert.Equal("host", IniFile.Parse(text).Get("hw.gpu.mode"));
+        Assert.DoesNotContain("#hw.gpu.mode", text);
     }
 
     [Fact]
@@ -348,7 +361,7 @@ public class AvdStoreTests
         File.WriteAllText(configPath,
             $"# a comment{Environment.NewLine}hw.ramSize=2048{Environment.NewLine}hw.keyboard=yes{Environment.NewLine}");
 
-        home.Store.SaveConfig("phone", new Dictionary<string, string?> { ["hw.ramSize"] = "4096" });
+        home.Store.SaveConfig("phone", [new ConfigEdit("hw.ramSize", "4096", Commented: false)]);
 
         var text = File.ReadAllText(configPath);
         Assert.Contains("# a comment", text);
@@ -362,7 +375,7 @@ public class AvdStoreTests
         using var home = new TempAvdHome();
         home.Add("phone");
 
-        home.Store.SaveConfig("phone", new Dictionary<string, string?> { ["hw.ramSize"] = "4096" });
+        home.Store.SaveConfig("phone", [new ConfigEdit("hw.ramSize", "4096", Commented: false)]);
 
         Assert.True(File.Exists(home.ConfigPath("phone") + ".emuwren.bak"));
     }
@@ -372,7 +385,7 @@ public class AvdStoreTests
     {
         using var home = new TempAvdHome();
         home.Add("phone");
-        home.Store.SaveConfig("phone", new Dictionary<string, string?> { ["hw.gpu.mode"] = null });
+        home.Store.SaveConfig("phone", [new ConfigEdit("hw.gpu.mode", "auto", Commented: true)]);
 
         var commented = home.Store.ReadCommentedConfig("phone");
 
@@ -390,7 +403,10 @@ public class AvdStoreTests
 
         home.Store.SaveEdit("phone",
             new AvdHardware(4096, null, null, null, null, null, null, false),
-            new Dictionary<string, string?> { ["custom.flag"] = "on", ["hw.gpu.mode"] = null });
+            [
+                new ConfigEdit("custom.flag", "on", Commented: false),
+                new ConfigEdit("hw.gpu.mode", "auto", Commented: true),
+            ]);
 
         var text = File.ReadAllText(home.ConfigPath("phone"));
         var config = IniFile.Parse(text);
@@ -409,7 +425,7 @@ public class AvdStoreTests
 
         home.Store.SaveEdit("phone",
             new AvdHardware(4096, null, null, null, null, null, null, false),
-            new Dictionary<string, string?> { ["custom.flag"] = "on" });
+            [new ConfigEdit("custom.flag", "on", Commented: false)]);
 
         // One read/backup/write, so the backup is the pre-edit file — not an intermediate hardware-only save.
         Assert.Equal(original, File.ReadAllText(home.ConfigPath("phone") + ".emuwren.bak"));
@@ -423,7 +439,7 @@ public class AvdStoreTests
             home.Add("phone");
             home.Store.SaveEdit("phone",
                 new AvdHardware(64, null, null, null, null, null, null, false),
-                new Dictionary<string, string?>());
+                []);
         });
 
     [Fact]

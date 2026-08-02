@@ -84,12 +84,11 @@ internal static class HeadlessRenderer
                             detail.IsConfirmingDelete = false;
                         }
 
-                        // The editor, full-content, with a commented-out key posed so the advanced section's
-                        // read-only line shows. BeginEdit only flips a flag — no I/O, no mutation.
+                        // The editor, full-content, with a key posed commented so its greyed row shows.
+                        // BeginEdit only flips a flag — no I/O, no mutation.
                         detail.BeginEditCommand.Execute(null);
-                        detail.CommentedKeys.Add(new CommentedConfigLine("hw.keyboard", "no"));
+                        if (detail.ConfigKeys.Count > 0) detail.ConfigKeys[^1].IsCommented = true;
                         CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit.png"));
-                        detail.CommentedKeys.Clear();
                         detail.CancelEditCommand.Execute(null);
                     }
 

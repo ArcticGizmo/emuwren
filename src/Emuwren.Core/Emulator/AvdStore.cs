@@ -1,6 +1,12 @@
 namespace Emuwren.Core.Emulator;
 
 /// <summary>
+/// One desired <c>config.ini</c> line from the advanced editor: a key with its value, and whether it should
+/// be commented out (<c>#key=value</c>, kept but ignored) or live (<c>key=value</c>).
+/// </summary>
+public sealed record ConfigEdit(string Key, string Value, bool Commented);
+
+/// <summary>
 /// Reads and writes the AVDs on disk.
 /// </summary>
 /// <remarks>
@@ -122,12 +128,12 @@ public sealed class AvdStore
     /// <summary>
     /// Apply a hardware change and arbitrary <c>config.ini</c> edits in a single pass — the editor's one Save.
     /// The file is read, backed up and written once, so <c>config.ini.emuwren.bak</c> is the true pre-edit
-    /// original rather than an intermediate. Hardware keys are applied first and the raw changes layered on
-    /// top (so they win on any overlap); a null/blank change comments its key out rather than deleting it.
+    /// original rather than an intermediate. Hardware keys are applied first and the <paramref name="edits"/>
+    /// layered on top (so they win on any overlap); a commented edit writes <c>#key=value</c>.
     /// </summary>
     /// <exception cref="ArgumentException">The hardware settings are out of range.</exception>
     /// <exception cref="InvalidOperationException">The AVD or its config file is missing.</exception>
-    public void SaveEdit(string name, AvdHardware hardware, IReadOnlyDictionary<string, string?> changes)
+    public void SaveEdit(string name, AvdHardware hardware, IReadOnlyList<ConfigEdit> edits)
     {
         hardware.Validate();
 
@@ -140,27 +146,22 @@ public sealed class AvdStore
 
         var config = IniFile.Parse(File.ReadAllText(configPath));
         hardware.ApplyTo(config);
-        foreach (var (key, value) in changes)
-            if (string.IsNullOrEmpty(value))
-                config.Comment(key);
-            else
-                config.Set(key, value);
+        foreach (var edit in edits)
+            config.SetLine(edit.Key, edit.Value, edit.Commented);
 
         BackUp(configPath);
         File.WriteAllText(configPath, config.ToText());
     }
 
     /// <summary>
-    /// Apply arbitrary <c>config.ini</c> changes to a stopped AVD — the "edit any setting" escape hatch
-    /// behind the advanced editor. Upserts set or add a key; a null/blank value <b>comments the key out</b>
-    /// rather than deleting it, so its value survives as <c>#key=value</c> and can be restored by hand.
-    /// Everything goes through <see cref="IniFile"/>, so keys Emuwren didn't touch, comments and blank lines
-    /// all survive, and the original is backed up first.
+    /// Apply arbitrary <c>config.ini</c> edits to a stopped AVD — the "edit any setting" escape hatch behind
+    /// the advanced editor. Each <see cref="ConfigEdit"/> upserts its key to a live <c>key=value</c> line or,
+    /// when <see cref="ConfigEdit.Commented"/>, a <c>#key=value</c> one, replacing whichever form is already
+    /// there. Everything goes through <see cref="IniFile"/>, so keys not in <paramref name="edits"/>, prose
+    /// comments and blank lines all survive, and the original is backed up first.
     /// </summary>
     /// <exception cref="InvalidOperationException">The AVD or its config file is missing.</exception>
-    public void SaveConfig(
-        string name,
-        IReadOnlyDictionary<string, string?> changes)
+    public void SaveConfig(string name, IReadOnlyList<ConfigEdit> edits)
     {
         if (Load(name) is not { } avd)
             throw new InvalidOperationException($"There's no AVD called “{name}”.");
@@ -170,11 +171,8 @@ public sealed class AvdStore
             throw new InvalidOperationException($"“{name}” has no config.ini at {avd.Directory}.");
 
         var config = IniFile.Parse(File.ReadAllText(configPath));
-        foreach (var (key, value) in changes)
-            if (string.IsNullOrEmpty(value))
-                config.Comment(key); // a removed key is commented out, not deleted — its value is kept
-            else
-                config.Set(key, value);
+        foreach (var edit in edits)
+            config.SetLine(edit.Key, edit.Value, edit.Commented);
 
         BackUp(configPath);
         File.WriteAllText(configPath, config.ToText());

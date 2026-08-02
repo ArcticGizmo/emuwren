@@ -268,15 +268,16 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     // --- Configure tab: advanced (any config.ini key) ---
 
-    /// <summary>Every live config.ini key of the selected AVD, editable. Populated on selection change.</summary>
+    /// <summary>
+    /// Every config.ini key of the selected AVD, editable — live keys and commented-out ones alike, the
+    /// latter flagged <see cref="ConfigEntryViewModel.IsCommented"/> so they can be toggled in place.
+    /// Populated on selection change.
+    /// </summary>
     public ObservableCollection<ConfigEntryViewModel> ConfigKeys { get; } = [];
 
-    /// <summary>The selected AVD's commented-out config.ini lines, shown read-only under the editable keys.</summary>
-    public ObservableCollection<CommentedConfigLine> CommentedKeys { get; } = [];
-
-    /// <summary>The config as last read, to diff against on save so only real changes are written.</summary>
-    IReadOnlyDictionary<string, string> _configSnapshot =
-        new Dictionary<string, string>(StringComparer.Ordinal);
+    /// <summary>Each key's value and comment state as last read, to diff against on save.</summary>
+    IReadOnlyDictionary<string, (string Value, bool Commented)> _configSnapshot =
+        new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
 
     /// <summary>Where the last screenshot went, so the message can name it.</summary>
     [ObservableProperty] private string _screenshotPath = "";
@@ -366,24 +367,29 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     void LoadConfigKeys(AvdViewModel? avd)
     {
         ConfigKeys.Clear();
-        CommentedKeys.Clear();
         if (avd is null)
         {
-            _configSnapshot = new Dictionary<string, string>(StringComparer.Ordinal);
+            _configSnapshot = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
             return;
         }
 
         // A config.ini is a few KB — a synchronous read here (like reading Hardware off the loaded AvdInfo)
-        // keeps selection instant without a round-trip.
-        var entries = _services.Emulators.Store.ReadConfig(avd.Name);
-        _configSnapshot = entries.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
-        foreach (var e in entries)
-            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value) { IsExisting = true });
+        // keeps selection instant without a round-trip. Live keys first, then the commented-out ones, both
+        // as editable rows so a commented key can be tweaked or re-enabled in place.
+        var snapshot = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
 
-        // Commented-out lines are display-only — kept out of ConfigKeys so they never re-enter the file as
-        // live keys on save.
-        foreach (var c in _services.Emulators.Store.ReadCommentedConfig(avd.Name))
-            CommentedKeys.Add(new CommentedConfigLine(c.Key, c.Value));
+        foreach (var e in _services.Emulators.Store.ReadConfig(avd.Name))
+        {
+            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value) { IsExisting = true });
+            snapshot[e.Key] = (e.Value, false);
+        }
+        foreach (var e in _services.Emulators.Store.ReadCommentedConfig(avd.Name))
+        {
+            ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value) { IsExisting = true, IsCommented = true });
+            snapshot[e.Key] = (e.Value, true);
+        }
+
+        _configSnapshot = snapshot;
     }
 
     void LoadHardware(AvdViewModel? avd)
@@ -686,15 +692,18 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     // --- Advanced config.ini editor ---
 
-    /// <summary>Add a blank row to the advanced editor for a brand-new key.</summary>
+    /// <summary>Add a blank live row to the advanced editor for a brand-new key.</summary>
     [RelayCommand]
     private void AddConfigKey() => ConfigKeys.Add(new ConfigEntryViewModel("", ""));
 
-    /// <summary>Drop a row. Existing keys removed here are commented out in the file on save.</summary>
+    /// <summary>
+    /// Toggle a key between live and commented-out, in place — the row stays visible and editable either
+    /// way, so it can be re-enabled or tweaked. The change reaches the file on the next save.
+    /// </summary>
     [RelayCommand]
-    private void RemoveConfigKey(ConfigEntryViewModel? entry)
+    private void ToggleComment(ConfigEntryViewModel? entry)
     {
-        if (entry is not null) ConfigKeys.Remove(entry);
+        if (entry is not null) entry.IsCommented = !entry.IsCommented;
     }
 
     /// <summary>
@@ -707,8 +716,8 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     {
         if (Selected is not { } avd) return;
 
-        var changes = BuildConfigChanges();
-        if (changes.Count == 0)
+        var edits = BuildConfigEdits();
+        if (edits.Count == 0)
         {
             Note("No config.ini changes to save.");
             return;
@@ -716,7 +725,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
         try
         {
-            await AppServices.RunAsync(() => _services.Emulators.Store.SaveConfig(avd.Name, changes));
+            await AppServices.RunAsync(() => _services.Emulators.Store.SaveConfig(avd.Name, edits));
             Note($"Saved {avd.Name}'s config.ini. The original is beside it as config.ini.emuwren.bak.");
             await RefreshAsync();
         }
@@ -727,29 +736,26 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     }
 
     /// <summary>
-    /// The diff to apply to config.ini: the advanced rows' values against the snapshot read on selection.
-    /// A key present at load but gone from the rows maps to null — a "comment it out" instruction that
-    /// <see cref="Core.Emulator.AvdStore.SaveConfig"/> and <see cref="Core.Emulator.AvdStore.SaveEdit"/>
-    /// both honour by keeping the value as <c>#key=value</c>.
+    /// The config.ini edits to apply: each advanced row (value + comment state) that differs from the
+    /// snapshot read on selection. Toggling a key's comment state or editing its value both surface here;
+    /// blank-named rows are dropped. Existing keys keep their names (read-only), so nothing is ever removed —
+    /// disabling a key means commenting it out.
     /// </summary>
-    Dictionary<string, string?> BuildConfigChanges()
+    List<ConfigEdit> BuildConfigEdits()
     {
-        // Desired state from the rows (blank names dropped; a duplicated key keeps the last row's value).
-        var desired = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Desired state from the rows (blank names dropped; a duplicated key keeps the last row's).
+        var desired = new Dictionary<string, (string Value, bool Commented)>(StringComparer.Ordinal);
         foreach (var entry in ConfigKeys)
         {
             var key = entry.Name.Trim();
-            if (key.Length > 0) desired[key] = entry.Value ?? "";
+            if (key.Length > 0) desired[key] = (entry.Value ?? "", entry.IsCommented);
         }
 
-        var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var (key, value) in desired)
-            if (!_configSnapshot.TryGetValue(key, out var old) || old != value)
-                changes[key] = value;
-        foreach (var key in _configSnapshot.Keys)
-            if (!desired.ContainsKey(key))
-                changes[key] = null; // removed row → comment the key out (its value is kept)
-        return changes;
+        var edits = new List<ConfigEdit>();
+        foreach (var (key, want) in desired)
+            if (!_configSnapshot.TryGetValue(key, out var had) || had != want)
+                edits.Add(new ConfigEdit(key, want.Value, want.Commented));
+        return edits;
     }
 
     // --- Edit ---
@@ -793,11 +799,11 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
             return;
         }
 
-        var changes = BuildConfigChanges();
+        var edits = BuildConfigEdits();
 
         try
         {
-            await AppServices.RunAsync(() => _services.Emulators.Store.SaveEdit(avd.Name, hardware, changes));
+            await AppServices.RunAsync(() => _services.Emulators.Store.SaveEdit(avd.Name, hardware, edits));
             IsEditing = false;
             Note($"Saved {avd.Name}. The original config.ini is beside it as config.ini.emuwren.bak.");
             await RefreshAsync();
@@ -919,15 +925,6 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 public sealed record DevicePropertyViewModel(string Name, string Value);
 
 /// <summary>
-/// A commented-out config.ini line, shown read-only under the advanced editor. <see cref="Display"/> is how
-/// the file stores it — <c>#key=value</c> — so the row reads exactly as the line does on disk.
-/// </summary>
-public sealed record CommentedConfigLine(string Key, string Value)
-{
-    public string Display => $"#{Key}={Value}";
-}
-
-/// <summary>
 /// One editable config.ini key on the Configure tab's advanced editor. <see cref="IsExisting"/> is false
 /// for a row the user just added, which the view lets them name; existing keys keep their name read-only.
 /// </summary>
@@ -935,6 +932,12 @@ public sealed partial class ConfigEntryViewModel(string name, string value) : Ob
 {
     [ObservableProperty] private string _name = name;
     [ObservableProperty] private string _value = value;
+
+    /// <summary>
+    /// True when the key is commented out — kept in the file as <c>#key=value</c> and ignored by the
+    /// emulator, but still shown (greyed, italic) and editable so it can be tweaked or re-enabled.
+    /// </summary>
+    [ObservableProperty] private bool _isCommented;
 
     /// <summary>True if the key was read from the file, false if the user just added the row.</summary>
     public bool IsExisting { get; init; }

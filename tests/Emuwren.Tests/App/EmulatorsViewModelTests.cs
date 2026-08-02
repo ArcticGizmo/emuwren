@@ -289,7 +289,7 @@ public class EmulatorsViewModelTests
     }
 
     [Fact]
-    public async Task Removing_a_config_row_comments_the_key_out_on_save()
+    public async Task Commenting_a_config_row_out_keeps_it_in_the_list_and_comments_it_on_save()
     {
         var (vm, _, home, store) = Build();
         using (home)
@@ -300,16 +300,44 @@ public class EmulatorsViewModelTests
 
             var gpu = vm.ConfigKeys.First(e => e.Name == "hw.gpu.mode");
             var value = gpu.Value;
-            vm.RemoveConfigKeyCommand.Execute(gpu);
+
+            vm.ToggleCommentCommand.Execute(gpu);
+
+            // The row stays visible and flagged — it isn't removed from the editor.
+            Assert.True(gpu.IsCommented);
+            Assert.Contains(vm.ConfigKeys, e => e.Name == "hw.gpu.mode");
+
             await vm.SaveConfigCommand.ExecuteAsync(null);
 
             var text = File.ReadAllText(home.ConfigPath("medium_phone"));
             var config = IniFile.Parse(text);
 
-            // No longer a live key…
-            Assert.Null(config.Get("hw.gpu.mode"));
-            // …but its value is kept as a comment rather than deleted.
-            Assert.Contains($"#hw.gpu.mode={value}", text);
+            Assert.Null(config.Get("hw.gpu.mode"));              // no longer live…
+            Assert.Contains($"#hw.gpu.mode={value}", text);      // …kept, commented, with its value
+        }
+    }
+
+    [Fact]
+    public async Task A_commented_key_loads_flagged_and_can_be_uncommented()
+    {
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            // An AVD whose config already has a commented-out setting.
+            home.Add("medium_phone",
+                config: TempAvdHome.RealConfig + Environment.NewLine + "#custom.flag=on");
+            await Select(vm, "medium_phone");
+
+            var flag = vm.ConfigKeys.First(e => e.Name == "custom.flag");
+            Assert.True(flag.IsCommented); // loaded already commented
+
+            vm.ToggleCommentCommand.Execute(flag); // bring it back live
+            await vm.SaveConfigCommand.ExecuteAsync(null);
+
+            var text = File.ReadAllText(home.ConfigPath("medium_phone"));
+            Assert.Equal("on", IniFile.Parse(text).Get("custom.flag")); // now a live key
+            Assert.DoesNotContain("#custom.flag", text);                 // the commented line is gone
         }
     }
 }
