@@ -42,6 +42,12 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Raised when the emulator page wants its new-device form shown as a modal dialog.</summary>
     public event Action<EmulatorsViewModel>? CreateAvdRequested;
 
+    /// <summary>Raised when the Home page wants its ANDROID_HOME editor shown as a modal dialog.</summary>
+    public event Action<HomeViewModel>? SetAndroidHomeRequested;
+
+    /// <summary>Raised when the Home page wants its PATH-change confirmation shown as a modal dialog.</summary>
+    public event Action<HomeViewModel>? ConfirmPathChangeRequested;
+
     /// <summary>Raised when a device's debug view should open in its own non-blocking window.</summary>
     public event Action<DebugViewModel>? DebugRequested;
 
@@ -90,6 +96,11 @@ public partial class MainWindowViewModel : ViewModelBase
         // it needn't know a window exists.
         emulators.CreateRequested += () => CreateAvdRequested?.Invoke(emulators);
         emulators.DebugRequested += debug => DebugRequested?.Invoke(debug);
+
+        // Home raises its ANDROID_HOME editor and PATH-change confirmation as modal dialogs through the
+        // shell, same as the above.
+        home.EditAndroidHomeRequested += () => SetAndroidHomeRequested?.Invoke(home);
+        home.ConfirmPathChangeRequested += () => ConfirmPathChangeRequested?.Invoke(home);
 
         _ = CheckForUpdatesAsync();
     }

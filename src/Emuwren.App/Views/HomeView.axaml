@@ -77,71 +77,13 @@
                 </StackPanel>
             </Border>
 
-            <!-- ANDROID_HOME editor -->
-            <Border Classes="panel" IsVisible="{Binding IsEditingAndroidHome}">
-                <StackPanel Spacing="12">
-                    <TextBlock Classes="phead" Text="SET ANDROID_HOME" />
-                    <TextBlock Classes="help"
-                               Text="Already-open terminals keep the old value until they're restarted." />
-                    <TextBlock Classes="help" Text="{Binding AndroidHomeHint}"
-                               IsVisible="{Binding AndroidHomeHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <TextBox Grid.Column="0" Text="{Binding AndroidHomeInput}"
-                                 PlaceholderText="e.g. C:\Users\you\AppData\Local\Android\Sdk" />
-                        <Button Grid.Column="1" Classes="secondary" Content="Browse…"
-                                Command="{Binding BrowseForAndroidHomeCommand}" />
-                    </Grid>
+            <!-- ANDROID_HOME is edited in its own modal dialog (SetAndroidHomeWindow), raised from the
+                 check's fix button — a machine-environment edit shouldn't unfold below the checks where
+                 it's easy to miss. -->
 
-                    <!-- Scope. Off by default: the user-scope write needs no elevation. -->
-                    <StackPanel Spacing="6">
-                        <CheckBox IsChecked="{Binding SetAndroidHomeForEveryone}"
-                                  Foreground="{StaticResource FgBrush}"
-                                  Content="Set it for everyone on this PC (needs administrator rights)" />
-                        <TextBlock Classes="help" Text="{Binding AndroidHomeScopeHint}" Margin="26,0,0,0" />
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Classes="primary" Content="{Binding SaveAndroidHomeLabel}"
-                                Command="{Binding SaveAndroidHomeCommand}" />
-                        <Button Classes="secondary" Content="Cancel"
-                                Command="{Binding CancelEditAndroidHomeCommand}" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- PATH change confirmation: the whole before/after, because this is somebody's PATH -->
-            <Border Classes="panel" IsVisible="{Binding IsConfirmingPathChange}">
-                <StackPanel Spacing="12">
-                    <TextBlock Classes="phead" Text="CONFIRM PATH CHANGE" />
-                    <TextBlock Classes="field" Text="{Binding PathChangeHeading}" TextWrapping="Wrap" />
-                    <TextBlock Classes="help"
-                               Text="Your user PATH only. Every other entry is left exactly as it is — including any %VARIABLES%, which stay unexpanded." />
-
-                    <StackPanel Spacing="4">
-                        <TextBlock Classes="phead" Text="BEFORE" FontSize="10" />
-                        <Border Background="#12000000" CornerRadius="6" Padding="10,8"
-                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                            <TextBlock Text="{Binding PathBefore}" Classes="mono"
-                                       Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
-                        </Border>
-                    </StackPanel>
-
-                    <StackPanel Spacing="4">
-                        <TextBlock Classes="phead" Text="AFTER" FontSize="10" />
-                        <Border Background="#1A4ADE80" CornerRadius="6" Padding="10,8"
-                                BorderBrush="{StaticResource OkBrush}" BorderThickness="1">
-                            <TextBlock Text="{Binding PathAfter}" Classes="mono" TextWrapping="Wrap" />
-                        </Border>
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Classes="primary" Content="Apply"
-                                Command="{Binding ConfirmPathChangeCommand}" />
-                        <Button Classes="secondary" Content="Cancel"
-                                Command="{Binding CancelPathChangeCommand}" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
+            <!-- The PATH change is confirmed in its own modal dialog (ConfirmPathChangeWindow), raised from
+                 the check's fix button — same reasoning as ANDROID_HOME: a PATH edit shouldn't unfold below
+                 the checks where it's easy to miss. -->
 
             <SelectableTextBlock Classes="status" Classes.err="{Binding MessageIsError}"
                                  Classes.ok="{Binding !MessageIsError}"

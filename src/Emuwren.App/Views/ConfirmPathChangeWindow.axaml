@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        x:Class="Emuwren.App.Views.ConfirmPathChangeWindow"
+        x:DataType="vm:HomeViewModel"
+        Width="600" MinHeight="240" SizeToContent="Height" MaxHeight="720"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource FormBgBrush}"
+        Title="Emuwren — Confirm PATH change">
+
+    <StackPanel Margin="24" Spacing="12">
+
+        <TextBlock Text="Confirm PATH change" Classes="pagetitle" FontSize="17" />
+
+        <TextBlock Classes="field" Text="{Binding PathChangeHeading}" TextWrapping="Wrap" />
+        <TextBlock Classes="help"
+                   Text="Your user PATH only. Every other entry is left exactly as it is — including any %VARIABLES%, which stay unexpanded." />
+
+        <StackPanel Spacing="4">
+            <TextBlock Classes="phead" Text="BEFORE" FontSize="10" />
+            <Border Background="#12000000" CornerRadius="6" Padding="10,8"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <TextBlock Text="{Binding PathBefore}" Classes="mono"
+                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+            </Border>
+        </StackPanel>
+
+        <StackPanel Spacing="4">
+            <TextBlock Classes="phead" Text="AFTER" FontSize="10" />
+            <Border Background="#1A4ADE80" CornerRadius="6" Padding="10,8"
+                    BorderBrush="{StaticResource OkBrush}" BorderThickness="1">
+                <TextBlock Text="{Binding PathAfter}" Classes="mono" TextWrapping="Wrap" />
+            </Border>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+            <Button Classes="secondary" Content="Cancel"
+                    Command="{Binding CancelPathChangeCommand}" />
+            <Button Classes="primary" Content="Apply"
+                    Command="{Binding ConfirmPathChangeCommand}" />
+        </StackPanel>
+    </StackPanel>
+</Window>

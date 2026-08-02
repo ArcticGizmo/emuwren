@@ -31,6 +31,12 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
     public event Action<OperationProgressViewModel>? OperationStarted;
 
+    /// <summary>Raised when the ANDROID_HOME editor should open as its own modal dialog.</summary>
+    public event Action? EditAndroidHomeRequested;
+
+    /// <summary>Raised when the PATH-change confirmation should open as its own modal dialog.</summary>
+    public event Action? ConfirmPathChangeRequested;
+
     /// <summary>
     /// Opens a folder picker, supplied by the view (the VM has no business knowing about windows).
     /// Returns the chosen path, or null if cancelled.
@@ -222,6 +228,9 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         Message = "";
         IsConfirmingPathChange = false;
         IsEditingAndroidHome = true;
+        // The editor lives in its own modal dialog now, so a machine-environment edit is front-and-centre
+        // rather than unfolding below the checks where it's easy to miss. The shell shows the window.
+        EditAndroidHomeRequested?.Invoke();
     }
 
     [RelayCommand]
@@ -321,6 +330,9 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
                 ? $"Add {EnvironmentService.PlatformToolsEntry} to your user PATH?"
                 : "Remove platform-tools from your user PATH?";
             IsConfirmingPathChange = true;
+            // Shown as its own modal dialog, same as the ANDROID_HOME editor — a PATH edit shouldn't unfold
+            // below the checks where it's easy to miss. The shell shows the window.
+            ConfirmPathChangeRequested?.Invoke();
         }
         catch (Exception ex)
         {

@@ -16,6 +16,8 @@ public partial class MainWindow : Window
             {
                 vm.OperationStarted += ShowOperation;
                 vm.CreateAvdRequested += ShowCreateAvd;
+                vm.SetAndroidHomeRequested += ShowSetAndroidHome;
+                vm.ConfirmPathChangeRequested += ShowConfirmPathChange;
                 vm.DebugRequested += ShowDebug;
             }
         };
@@ -28,6 +30,16 @@ public partial class MainWindow : Window
     // up keeps the AVD list from shifting underneath it.
     async void ShowCreateAvd(EmulatorsViewModel emulators)
         => await new CreateAvdWindow { DataContext = emulators }.ShowDialog(this);
+
+    // Setting ANDROID_HOME is a focused, one-off machine-environment edit — a modal keeps it in front of the
+    // user instead of unfolding below the checks where it was easy to miss.
+    async void ShowSetAndroidHome(HomeViewModel home)
+        => await new SetAndroidHomeWindow { DataContext = home }.ShowDialog(this);
+
+    // A PATH change shows its full before/after for confirmation — same reasoning as ANDROID_HOME, so it
+    // gets the same modal treatment rather than unfolding below the checks.
+    async void ShowConfirmPathChange(HomeViewModel home)
+        => await new ConfirmPathChangeWindow { DataContext = home }.ShowDialog(this);
 
     // The debug view is non-blocking on purpose: it streams one device's log while the main window stays
     // usable for starting others.

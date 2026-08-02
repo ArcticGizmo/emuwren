@@ -117,6 +117,8 @@ internal static class HeadlessRenderer
 
                 RenderChangelog(outDir);
                 RenderProgressModal(outDir);
+                RenderSetAndroidHomeModal(outDir, services);
+                RenderConfirmPathChangeModal(outDir, services);
                 RenderCreateAvdForm(outDir, services);
                 RenderCreateAvdModal(outDir);
                 RenderDebugWindow(outDir, services);
@@ -179,6 +181,60 @@ internal static class HeadlessRenderer
         window.Show();
         Dispatcher.UIThread.RunJobs();
         window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "operation_progress.png"));
+        window.Close();
+    }
+
+    /// <summary>
+    /// The ANDROID_HOME editor modal — the dialog that opens from the Home page's "Set ANDROID_HOME" fix.
+    /// The editor state is posed directly (the flag flipped, a sample path filled in) rather than by running
+    /// the fix, so nothing touches the real environment — exactly the read-only contract the renderer keeps.
+    /// </summary>
+    static void RenderSetAndroidHomeModal(string outDir, AppServices services)
+    {
+        var home = new MainWindowViewModel(services).Pages.OfType<HomeViewModel>().First();
+
+        // Let the ctor's live doctor refresh settle first — it fills AndroidHomeInput from the real machine,
+        // and pumping afterwards would overwrite the posed sample (and bake this machine's user path into the
+        // committed capture).
+        PumpUntil(() => !home.IsRefreshing, timeoutMs: 5_000);
+
+        // Pose the editor open with a representative, machine-independent path. Setting the property directly
+        // (rather than BeginEditAndroidHome) avoids raising the dialog-request event and writes nothing.
+        home.IsEditingAndroidHome = true;
+        home.AndroidHomeInput = @"C:\Users\you\AppData\Local\Android\Sdk";
+        home.AndroidHomeHint = "Pre-filled with the SDK path the Android CLI is already using.";
+        Dispatcher.UIThread.RunJobs();
+
+        var window = new SetAndroidHomeWindow { DataContext = home };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "set_android_home.png"));
+        window.Close();
+    }
+
+    /// <summary>
+    /// The PATH-change confirmation modal — the dialog that opens from the Home page's "Add to PATH" fix,
+    /// with the full user PATH before and after. The state is posed directly with representative,
+    /// machine-independent values rather than read from (or written to) the real environment.
+    /// </summary>
+    static void RenderConfirmPathChangeModal(string outDir, AppServices services)
+    {
+        var home = new MainWindowViewModel(services).Pages.OfType<HomeViewModel>().First();
+        PumpUntil(() => !home.IsRefreshing, timeoutMs: 5_000);
+
+        // Pose a plausible add-to-PATH confirmation. Setting the properties directly (rather than
+        // BeginPathChange) avoids raising the dialog-request event and reads nothing off the machine.
+        const string before = @"C:\Users\you\bin;C:\Program Files\Git\cmd";
+        home.PathChangeHeading = "Add %LOCALAPPDATA%\\Android\\Sdk\\platform-tools to your user PATH?";
+        home.PathBefore = before;
+        home.PathAfter = before + @";%LOCALAPPDATA%\Android\Sdk\platform-tools";
+        home.IsConfirmingPathChange = true;
+        Dispatcher.UIThread.RunJobs();
+
+        var window = new ConfirmPathChangeWindow { DataContext = home };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "confirm_path_change.png"));
         window.Close();
     }
 
