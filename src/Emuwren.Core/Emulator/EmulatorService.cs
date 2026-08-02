@@ -48,6 +48,27 @@ public sealed class EmulatorService(
     /// <summary>Installed system images, found under the same SDK root the other tools use.</summary>
     readonly SystemImageStore images = new(() => tools.SdkRoot);
 
+    /// <summary>The parsed hardware-properties.ini, once read; <see cref="HardwareSchema.Empty"/> until then.</summary>
+    HardwareSchema? schema;
+
+    /// <summary>
+    /// The emulator's config.ini schema, from its <c>hardware-properties.ini</c>. Read once and cached; while
+    /// the emulator isn't installed it stays empty and is retried, so installing it later still takes effect.
+    /// </summary>
+    public HardwareSchema HardwareSchema()
+    {
+        if (schema is { Count: > 0 }) return schema;
+
+        if (tools.HardwarePropertiesPath is not { } path || !File.Exists(path))
+            return Emulator.HardwareSchema.Empty;
+
+        try { return schema = Emulator.HardwareSchema.Parse(File.ReadAllText(path)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Emulator.HardwareSchema.Empty;
+        }
+    }
+
     /// <summary>Every AVD, with its running state resolved from adb.</summary>
     public IReadOnlyList<AvdStatus> List(CancellationToken cancellationToken = default)
     {

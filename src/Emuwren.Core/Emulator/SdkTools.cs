@@ -35,6 +35,12 @@ public sealed class SdkTools(EnvironmentService environment, IFileProbe probe, F
     /// <summary><c>emulator.exe</c>, or null if it isn't there.</summary>
     public string? EmulatorPath => Tool(Path.Combine("emulator", "emulator.exe"));
 
+    /// <summary>
+    /// The emulator's <c>hardware-properties.ini</c> — the schema for an AVD's config.ini keys — or null if
+    /// the emulator package isn't installed.
+    /// </summary>
+    public string? HardwarePropertiesPath => Tool(Path.Combine("emulator", "lib", "hardware-properties.ini"));
+
     public bool HasAdb => AdbPath is not null;
     public bool HasEmulator => EmulatorPath is not null;
 
