@@ -120,6 +120,37 @@ public sealed class AvdStore
     }
 
     /// <summary>
+    /// Apply a hardware change and arbitrary <c>config.ini</c> edits in a single pass — the editor's one Save.
+    /// The file is read, backed up and written once, so <c>config.ini.emuwren.bak</c> is the true pre-edit
+    /// original rather than an intermediate. Hardware keys are applied first and the raw changes layered on
+    /// top (so they win on any overlap); a null/blank change comments its key out rather than deleting it.
+    /// </summary>
+    /// <exception cref="ArgumentException">The hardware settings are out of range.</exception>
+    /// <exception cref="InvalidOperationException">The AVD or its config file is missing.</exception>
+    public void SaveEdit(string name, AvdHardware hardware, IReadOnlyDictionary<string, string?> changes)
+    {
+        hardware.Validate();
+
+        if (Load(name) is not { } avd)
+            throw new InvalidOperationException($"There's no AVD called “{name}”.");
+
+        var configPath = Path.Combine(avd.Directory, "config.ini");
+        if (!File.Exists(configPath))
+            throw new InvalidOperationException($"“{name}” has no config.ini at {avd.Directory}.");
+
+        var config = IniFile.Parse(File.ReadAllText(configPath));
+        hardware.ApplyTo(config);
+        foreach (var (key, value) in changes)
+            if (string.IsNullOrEmpty(value))
+                config.Comment(key);
+            else
+                config.Set(key, value);
+
+        BackUp(configPath);
+        File.WriteAllText(configPath, config.ToText());
+    }
+
+    /// <summary>
     /// Apply arbitrary <c>config.ini</c> changes to a stopped AVD — the "edit any setting" escape hatch
     /// behind the advanced editor. Upserts set or add a key; a null/blank value <b>comments the key out</b>
     /// rather than deleting it, so its value survives as <c>#key=value</c> and can be restored by hand.
@@ -246,6 +277,30 @@ public sealed class AvdStore
         {
             var config = IniFile.Parse(File.ReadAllText(configPath));
             return config.Keys.Select(k => new KeyValuePair<string, string>(k, config.Get(k) ?? "")).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The commented-out <c>key=value</c> lines of an AVD's <c>config.ini</c> (<c>#key=value</c>), in file
+    /// order — shown read-only in the advanced editor so a disabled setting stays visible and its value is
+    /// recoverable. Empty when the AVD or its config can't be read.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, string>> ReadCommentedConfig(string name)
+    {
+        if (Load(name) is not { } avd) return [];
+
+        var configPath = Path.Combine(avd.Directory, "config.ini");
+        if (!File.Exists(configPath)) return [];
+
+        try
+        {
+            var config = IniFile.Parse(File.ReadAllText(configPath));
+            return config.CommentedEntries
+                .Select(e => new KeyValuePair<string, string>(e.Key, e.Value)).ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

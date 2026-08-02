@@ -39,6 +39,10 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
     /// not just in the message, which scrolls away behind the list.</summary>
     bool _refreshFailed;
 
+    /// <summary>Whether the one-time "default to Installed" has been applied, so it lands on the first
+    /// catalogue only and never overrides a filter the user has since chosen (or a later refresh).</summary>
+    bool _defaultFilterApplied;
+
     public override string Title => "SDK";
 
     public event Action<OperationProgressViewModel>? OperationStarted;
@@ -198,6 +202,15 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
         _catalog = catalog;
         HasCatalog = true;
         RebuildChoices(catalog);
+
+        // On the first catalogue, open on Installed if anything is installed — that's the list a returning
+        // user most often wants. Done once, so it never fights a filter they later pick, or a refresh.
+        if (!_defaultFilterApplied)
+        {
+            _defaultFilterApplied = true;
+            if (catalog.InstalledCount > 0) Filter = SdkFilter.Installed;
+        }
+
         ApplyQuery();
         NavCount = catalog.UpdatableCount;
     }

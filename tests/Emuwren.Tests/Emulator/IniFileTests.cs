@@ -151,6 +151,29 @@ public class IniFileTests
     }
 
     [Fact]
+    public void Commented_out_settings_are_read_back_but_prose_comments_are_not()
+    {
+        var ini = IniFile.Parse("hw.ramSize=2048\n#hw.gpu.mode=auto\n;hw.keyboard=no\n# just a note\n");
+
+        var commented = ini.CommentedEntries;
+
+        Assert.Equal(2, commented.Count);
+        Assert.Contains(("hw.gpu.mode", "auto"), commented);  // '#' setting
+        Assert.Contains(("hw.keyboard", "no"), commented);    // ';' setting
+        Assert.DoesNotContain(("hw.ramSize", "2048"), commented); // a live key, not commented
+    }
+
+    [Fact]
+    public void A_key_commented_out_shows_up_in_the_commented_entries_with_its_value()
+    {
+        var ini = IniFile.Parse(Sample);
+
+        ini.Comment("hw.ramSize");
+
+        Assert.Contains(("hw.ramSize", "2048"), ini.CommentedEntries);
+    }
+
+    [Fact]
     public void A_round_trip_with_no_edits_is_byte_identical()
     {
         var text = Sample.ReplaceLineEndings() + Environment.NewLine;

@@ -227,8 +227,8 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
                         <Button Classes="secondary" Content="Cancel"
                                 Command="{Binding CancelEditCommand}" />
-                        <Button Classes="primary" Content="Done"
-                                Command="{Binding DoneEditCommand}" />
+                        <Button Classes="primary" Content="Save"
+                                Command="{Binding SaveEditCommand}" IsEnabled="{Binding CanEditHardware}" />
                     </StackPanel>
                 </Grid>
 
@@ -278,12 +278,6 @@
                                   Foreground="{StaticResource FgBrush}"
                                   Content="Always cold boot (ignore snapshots)" />
 
-                        <StackPanel Orientation="Horizontal" Spacing="10"
-                                    IsEnabled="{Binding CanEditHardware}">
-                            <Button Classes="primary" Content="Save hardware"
-                                    Command="{Binding SaveHardwareCommand}" />
-                        </StackPanel>
-
                         <!-- The "any setting" escape hatch: every config.ini key, edited surgically. -->
                         <Expander Header="Advanced — all config.ini keys"
                                   IsEnabled="{Binding CanEditHardware}">
@@ -311,11 +305,25 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <Button Classes="secondary" Content="Add key"
-                                            Command="{Binding AddConfigKeyCommand}" />
-                                    <Button Classes="primary" Content="Save config.ini"
-                                            Command="{Binding SaveConfigCommand}" />
+                                <Button Classes="secondary" Content="Add key" HorizontalAlignment="Left"
+                                        Command="{Binding AddConfigKeyCommand}" />
+
+                                <!-- Commented-out keys: shown read-only so a disabled setting stays visible
+                                     and its value is recoverable, but can't be edited here. -->
+                                <StackPanel Spacing="5" Margin="0,6,0,0"
+                                            IsVisible="{Binding CommentedKeys.Count}">
+                                    <TextBlock Classes="help"
+                                               Text="Commented out — kept in the file but ignored by the emulator." />
+                                    <ItemsControl ItemsSource="{Binding CommentedKeys}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:CommentedConfigLine">
+                                                <SelectableTextBlock Text="{Binding Display}" Classes="mono"
+                                                                     FontSize="12" FontStyle="Italic"
+                                                                     Foreground="{StaticResource MutedBrush}"
+                                                                     Margin="0,0,0,3" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </StackPanel>
                         </Expander>

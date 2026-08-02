@@ -268,8 +268,11 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     // --- Configure tab: advanced (any config.ini key) ---
 
-    /// <summary>Every config.ini key of the selected AVD, editable. Populated on selection change.</summary>
+    /// <summary>Every live config.ini key of the selected AVD, editable. Populated on selection change.</summary>
     public ObservableCollection<ConfigEntryViewModel> ConfigKeys { get; } = [];
+
+    /// <summary>The selected AVD's commented-out config.ini lines, shown read-only under the editable keys.</summary>
+    public ObservableCollection<CommentedConfigLine> CommentedKeys { get; } = [];
 
     /// <summary>The config as last read, to diff against on save so only real changes are written.</summary>
     IReadOnlyDictionary<string, string> _configSnapshot =
@@ -363,6 +366,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     void LoadConfigKeys(AvdViewModel? avd)
     {
         ConfigKeys.Clear();
+        CommentedKeys.Clear();
         if (avd is null)
         {
             _configSnapshot = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -375,6 +379,11 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         _configSnapshot = entries.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
         foreach (var e in entries)
             ConfigKeys.Add(new ConfigEntryViewModel(e.Key, e.Value) { IsExisting = true });
+
+        // Commented-out lines are display-only — kept out of ConfigKeys so they never re-enter the file as
+        // live keys on save.
+        foreach (var c in _services.Emulators.Store.ReadCommentedConfig(avd.Name))
+            CommentedKeys.Add(new CommentedConfigLine(c.Key, c.Value));
     }
 
     void LoadHardware(AvdViewModel? avd)
@@ -675,53 +684,13 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
     }
 
-    // --- Configure tab ---
-
-    [RelayCommand]
-    private async Task SaveHardwareAsync()
-    {
-        if (Selected is not { } avd) return;
-
-        try
-        {
-            var hardware = new AvdHardware(
-                RamMb: Number(RamText, "RAM"),
-                HeapMb: Number(HeapText, "the VM heap"),
-                Cores: Number(CoresText, "the core count"),
-                ScreenWidth: Number(WidthText, "the screen width"),
-                ScreenHeight: Number(HeightText, "the screen height"),
-                Density: Number(DensityText, "the screen density"),
-                GpuMode: GpuMode,
-                ColdBoot: ColdBootAlways);
-
-            await AppServices.RunAsync(() => _services.Emulators.Store.SaveHardware(avd.Name, hardware));
-
-            Note($"Saved {avd.Name}'s hardware. The original config.ini is beside it as config.ini.emuwren.bak.");
-            await RefreshAsync();
-        }
-        catch (ArgumentException ex)
-        {
-            Fail(ex.Message);
-        }
-        catch (Exception ex)
-        {
-            Fail($"Couldn't save it: {ex.Message}");
-        }
-    }
-
-    /// <summary>Throw the field's edits away and re-read what's on disk.</summary>
-    [RelayCommand]
-    private void RevertHardware()
-    {
-        LoadHardware(Selected);
-        Message = "";
-    }
+    // --- Advanced config.ini editor ---
 
     /// <summary>Add a blank row to the advanced editor for a brand-new key.</summary>
     [RelayCommand]
     private void AddConfigKey() => ConfigKeys.Add(new ConfigEntryViewModel("", ""));
 
-    /// <summary>Drop a row. Existing keys removed here are deleted from the file on save.</summary>
+    /// <summary>Drop a row. Existing keys removed here are commented out in the file on save.</summary>
     [RelayCommand]
     private void RemoveConfigKey(ConfigEntryViewModel? entry)
     {
@@ -729,31 +698,16 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     }
 
     /// <summary>
-    /// Write the advanced editor's changes into config.ini. Only the diff against what was read is sent, so
-    /// the write stays surgical — keys left untouched, comments and unknown lines all survive
-    /// (<see cref="Core.Emulator.AvdStore.SaveConfig"/>).
+    /// Write the advanced editor's changes into config.ini on their own. Only the diff against what was read
+    /// is sent, so the write stays surgical (<see cref="Core.Emulator.AvdStore.SaveConfig"/>). The editor's
+    /// Save button uses <see cref="SaveEditAsync"/> instead — this stays for direct/programmatic saves.
     /// </summary>
     [RelayCommand]
     private async Task SaveConfigAsync()
     {
         if (Selected is not { } avd) return;
 
-        // Desired state from the rows (blank names dropped; a duplicated key keeps the last row's value).
-        var desired = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var entry in ConfigKeys)
-        {
-            var key = entry.Name.Trim();
-            if (key.Length > 0) desired[key] = entry.Value ?? "";
-        }
-
-        var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var (key, value) in desired)
-            if (!_configSnapshot.TryGetValue(key, out var old) || old != value)
-                changes[key] = value;
-        foreach (var key in _configSnapshot.Keys)
-            if (!desired.ContainsKey(key))
-                changes[key] = null; // removed row → comment the key out (AvdStore.SaveConfig keeps its value)
-
+        var changes = BuildConfigChanges();
         if (changes.Count == 0)
         {
             Note("No config.ini changes to save.");
@@ -772,6 +726,32 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
     }
 
+    /// <summary>
+    /// The diff to apply to config.ini: the advanced rows' values against the snapshot read on selection.
+    /// A key present at load but gone from the rows maps to null — a "comment it out" instruction that
+    /// <see cref="Core.Emulator.AvdStore.SaveConfig"/> and <see cref="Core.Emulator.AvdStore.SaveEdit"/>
+    /// both honour by keeping the value as <c>#key=value</c>.
+    /// </summary>
+    Dictionary<string, string?> BuildConfigChanges()
+    {
+        // Desired state from the rows (blank names dropped; a duplicated key keeps the last row's value).
+        var desired = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in ConfigKeys)
+        {
+            var key = entry.Name.Trim();
+            if (key.Length > 0) desired[key] = entry.Value ?? "";
+        }
+
+        var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (key, value) in desired)
+            if (!_configSnapshot.TryGetValue(key, out var old) || old != value)
+                changes[key] = value;
+        foreach (var key in _configSnapshot.Keys)
+            if (!desired.ContainsKey(key))
+                changes[key] = null; // removed row → comment the key out (its value is kept)
+        return changes;
+    }
+
     // --- Edit ---
 
     /// <summary>Open the full-content settings editor for the selected device.</summary>
@@ -783,12 +763,49 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         IsEditing = true;
     }
 
-    /// <summary>Leave the editor, keeping whatever the Save buttons already wrote to disk.</summary>
+    /// <summary>
+    /// The editor's one Save: persist the hardware fields and the advanced config edits together — a single
+    /// backup and write (<see cref="Core.Emulator.AvdStore.SaveEdit"/>) — then leave the editor. A bad field
+    /// keeps the editor open with the error rather than touching disk.
+    /// </summary>
     [RelayCommand]
-    private void DoneEdit()
+    private async Task SaveEditAsync()
     {
-        IsEditing = false;
-        Message = "";
+        if (Selected is not { } avd) return;
+
+        AvdHardware hardware;
+        try
+        {
+            hardware = new AvdHardware(
+                RamMb: Number(RamText, "RAM"),
+                HeapMb: Number(HeapText, "the VM heap"),
+                Cores: Number(CoresText, "the core count"),
+                ScreenWidth: Number(WidthText, "the screen width"),
+                ScreenHeight: Number(HeightText, "the screen height"),
+                Density: Number(DensityText, "the screen density"),
+                GpuMode: GpuMode,
+                ColdBoot: ColdBootAlways);
+            hardware.Validate();
+        }
+        catch (ArgumentException ex)
+        {
+            Fail(ex.Message);
+            return;
+        }
+
+        var changes = BuildConfigChanges();
+
+        try
+        {
+            await AppServices.RunAsync(() => _services.Emulators.Store.SaveEdit(avd.Name, hardware, changes));
+            IsEditing = false;
+            Note($"Saved {avd.Name}. The original config.ini is beside it as config.ini.emuwren.bak.");
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't save it: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -900,6 +917,15 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
 /// <summary>One row on the Debug tab's property list.</summary>
 public sealed record DevicePropertyViewModel(string Name, string Value);
+
+/// <summary>
+/// A commented-out config.ini line, shown read-only under the advanced editor. <see cref="Display"/> is how
+/// the file stores it — <c>#key=value</c> — so the row reads exactly as the line does on disk.
+/// </summary>
+public sealed record CommentedConfigLine(string Key, string Value)
+{
+    public string Display => $"#{Key}={Value}";
+}
 
 /// <summary>
 /// One editable config.ini key on the Configure tab's advanced editor. <see cref="IsExisting"/> is false

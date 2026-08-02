@@ -368,6 +368,65 @@ public class AvdStoreTests
     }
 
     [Fact]
+    public void ReadCommentedConfig_lists_commented_settings_and_leaves_the_live_keys()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+        home.Store.SaveConfig("phone", new Dictionary<string, string?> { ["hw.gpu.mode"] = null });
+
+        var commented = home.Store.ReadCommentedConfig("phone");
+
+        Assert.Contains(commented, kv => kv is { Key: "hw.gpu.mode", Value: "auto" });
+        Assert.DoesNotContain(home.Store.ReadConfig("phone"), kv => kv.Key == "hw.gpu.mode");
+    }
+
+    // --- SaveEdit (the editor's single Save: hardware + config in one pass) ---
+
+    [Fact]
+    public void SaveEdit_applies_hardware_and_config_changes_together()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+
+        home.Store.SaveEdit("phone",
+            new AvdHardware(4096, null, null, null, null, null, null, false),
+            new Dictionary<string, string?> { ["custom.flag"] = "on", ["hw.gpu.mode"] = null });
+
+        var text = File.ReadAllText(home.ConfigPath("phone"));
+        var config = IniFile.Parse(text);
+        Assert.Equal("4096", config.Get("hw.ramSize"));  // hardware applied
+        Assert.Equal("on", config.Get("custom.flag"));   // config add applied
+        Assert.Null(config.Get("hw.gpu.mode"));          // commented out…
+        Assert.Contains("#hw.gpu.mode=auto", text);      // …with its value kept
+    }
+
+    [Fact]
+    public void SaveEdit_backs_up_the_true_original_in_one_pass()
+    {
+        using var home = new TempAvdHome();
+        home.Add("phone");
+        var original = File.ReadAllText(home.ConfigPath("phone"));
+
+        home.Store.SaveEdit("phone",
+            new AvdHardware(4096, null, null, null, null, null, null, false),
+            new Dictionary<string, string?> { ["custom.flag"] = "on" });
+
+        // One read/backup/write, so the backup is the pre-edit file — not an intermediate hardware-only save.
+        Assert.Equal(original, File.ReadAllText(home.ConfigPath("phone") + ".emuwren.bak"));
+    }
+
+    [Fact]
+    public void SaveEdit_rejects_out_of_range_hardware()
+        => Assert.Throws<ArgumentException>(() =>
+        {
+            using var home = new TempAvdHome();
+            home.Add("phone");
+            home.Store.SaveEdit("phone",
+                new AvdHardware(64, null, null, null, null, null, null, false),
+                new Dictionary<string, string?>());
+        });
+
+    [Fact]
     public void ReadConfig_returns_every_key_in_order()
     {
         using var home = new TempAvdHome();

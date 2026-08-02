@@ -174,6 +174,50 @@ public class SdkViewModelTests
         Assert.True(vm.MessageIsError);
     }
 
+    // --- Default filter ---
+
+    [Fact]
+    public async Task Opens_on_the_installed_filter_when_something_is_installed()
+    {
+        var (vm, _, store) = Build(); // the default listing has "emulator" installed
+        using (store)
+        {
+            await Open(vm);
+
+            Assert.Equal(SdkFilter.Installed, vm.Filter);
+            Assert.True(vm.FilterInstalled);
+        }
+    }
+
+    [Fact]
+    public async Task Opens_on_all_when_nothing_is_installed()
+    {
+        var (vm, _, store) = Build(listing: Listing()); // no installed packages
+        using (store)
+        {
+            await Open(vm);
+
+            Assert.Equal(SdkFilter.All, vm.Filter);
+        }
+    }
+
+    [Fact]
+    public async Task The_installed_default_is_applied_once_not_on_every_refresh()
+    {
+        var (vm, _, store) = Build();
+        using (store)
+        {
+            await Open(vm);
+            Assert.Equal(SdkFilter.Installed, vm.Filter);
+
+            vm.Filter = SdkFilter.All; // the user's own choice
+            await vm.RefreshCommand.ExecuteAsync(null);
+            await Settle(vm);
+
+            Assert.Equal(SdkFilter.All, vm.Filter); // a refresh doesn't re-apply the default
+        }
+    }
+
     [Fact]
     public async Task Opening_the_page_twice_does_not_reload_it()
     {

@@ -87,6 +87,31 @@ public sealed class IniFile
         }
     }
 
+    /// <summary>
+    /// The commented-out <c>key=value</c> lines, in file order — a line whose first non-space character is
+    /// <c>#</c> or <c>;</c> and whose remainder (after the marker) parses as <c>key=value</c>. Prose comments
+    /// with no '=' are skipped, so this returns only settings that were commented out, not every comment.
+    /// </summary>
+    public IReadOnlyList<(string Key, string Value)> CommentedEntries
+    {
+        get
+        {
+            var entries = new List<(string, string)>();
+            foreach (var line in _lines)
+            {
+                var trimmed = line.TrimStart();
+                if (trimmed.Length == 0 || trimmed[0] is not ('#' or ';')) continue;
+
+                var body = trimmed[1..].TrimStart();
+                var equals = body.IndexOf('=');
+                if (equals <= 0) continue;
+
+                entries.Add((body[..equals].Trim(), body[(equals + 1)..].Trim()));
+            }
+            return entries;
+        }
+    }
+
     /// <summary>The file's text, with a trailing newline.</summary>
     public string ToText()
     {

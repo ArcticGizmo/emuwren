@@ -84,9 +84,12 @@ internal static class HeadlessRenderer
                             detail.IsConfirmingDelete = false;
                         }
 
-                        // The editor, full-content. BeginEdit only flips a flag — no I/O, no mutation.
+                        // The editor, full-content, with a commented-out key posed so the advanced section's
+                        // read-only line shows. BeginEdit only flips a flag — no I/O, no mutation.
                         detail.BeginEditCommand.Execute(null);
-                        Capture(vm, Path.Combine(outDir, "main_emulators_edit.png"));
+                        detail.CommentedKeys.Add(new CommentedConfigLine("hw.keyboard", "no"));
+                        CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit.png"));
+                        detail.CommentedKeys.Clear();
                         detail.CancelEditCommand.Execute(null);
                     }
 
@@ -220,6 +223,28 @@ internal static class HeadlessRenderer
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(path);
+        window.Close();
+    }
+
+    /// <summary>Capture the editor with its advanced expanders opened, so the config section is visible.</summary>
+    static void CaptureEditor(MainWindowViewModel vm, string path)
+    {
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        foreach (var expander in window.GetVisualDescendants().OfType<Expander>())
+            expander.IsExpanded = true;
+        Dispatcher.UIThread.RunJobs();
+        Dispatcher.UIThread.RunJobs();
+
+        // Scroll to the bottom so the read-only commented-out lines under the config list are in frame.
+        foreach (var scroller in window.GetVisualDescendants().OfType<ScrollViewer>())
+            scroller.Offset = scroller.Offset.WithY(scroller.Extent.Height);
+        Dispatcher.UIThread.RunJobs();
+        Dispatcher.UIThread.RunJobs();
+
         window.CaptureRenderedFrame()?.Save(path);
         window.Close();
     }
