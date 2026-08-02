@@ -28,7 +28,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     readonly AppServices _services;
     readonly Navigator _nav;
 
-    /// <summary>Cancels a start, which blocks until the emulator has finished booting.</summary>
+    /// <summary>Cancels a start: stops both the boot wait and the background launcher it's watching.</summary>
     CancellationTokenSource? _starting;
 
     public override string Title => "Emulators";
@@ -578,9 +578,17 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     [RelayCommand]
     private Task ColdBootAsync() => StartInternal(cold: true);
 
+    /// <summary>How often the boot wait re-asks adb whether the device has come up.</summary>
+    static readonly TimeSpan StartPollInterval = TimeSpan.FromSeconds(1.5);
+
     /// <summary>
-    /// Start the selected AVD. The CLI's <c>start</c> blocks until the emulator has finished booting, so
-    /// this runs off the UI thread behind the progress checklist and offers a cancel.
+    /// Start the selected AVD, finishing when adb reports it booted rather than when the launcher exits.
+    ///
+    /// The CLI's <c>emulator start</c> does <b>not</b> return when the device is ready — it stays attached
+    /// for the emulator's whole lifetime and returns only when it's closed (the plan's "blocks until ready"
+    /// note is wrong). Waiting on it would leave the spinner up, and the list stuck off "Running", until
+    /// shutdown. So the launcher runs in the background while this polls adb's own readiness signal, which
+    /// is up the moment the device boots — and is what the list already shows as "Running" after a refresh.
     /// </summary>
     async Task StartInternal(bool cold)
     {
@@ -597,10 +605,15 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
         IsBusy = true;
         step.State = OperationStepState.Running;
+
+        // The launcher blocks for the emulator's lifetime, so it's fire-and-forget: the boot is detected
+        // through adb below, not by awaiting this.
+        var launch = AppServices.RunAsync(() => _services.Emulators.Start(
+            avd.Name, cold, line => step.AppendOutput(line), token));
+
         try
         {
-            await AppServices.RunAsync(() => _services.Emulators.Start(
-                avd.Name, cold, line => step.AppendOutput(line), token));
+            await WaitUntilRunningAsync(avd.Name, launch, token);
 
             step.State = OperationStepState.Done;
             modal.Finish($"{avd.Name} is up.", OperationStepState.Done);
@@ -620,7 +633,44 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         finally
         {
             IsBusy = false;
+            // The launcher outlives this wait — it holds the emulator until shutdown. Observe it so its
+            // eventual exit (or a failure) isn't an unobserved task exception; its result is no longer ours.
+            _ = launch.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
             await RefreshAsync();
+        }
+    }
+
+    /// <summary>
+    /// Wait until adb reports <paramref name="name"/> booted (device state <c>device</c>), polling rather
+    /// than blocking on the launcher — which stays attached for the emulator's whole lifetime. Fails fast if
+    /// the launcher exits before the device is ready: that's a start that never made it. Without adb there's
+    /// no readiness signal, so it falls back to awaiting the launcher itself.
+    /// </summary>
+    async Task WaitUntilRunningAsync(string name, Task launch, CancellationToken token)
+    {
+        if (!_services.Tools.HasAdb)
+        {
+            await launch;
+            return;
+        }
+
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+
+            var statuses = await AppServices.RunAsync(() => _services.Emulators.List(token));
+            if (statuses.Any(s => s.IsReady && string.Equals(s.Avd.Name, name, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            // Launcher already gone but the device never came up — surface it rather than polling forever.
+            if (launch.IsCompleted)
+            {
+                await launch; // rethrows the launcher's own error, if it had one
+                throw new InvalidOperationException(
+                    $"{name} didn't come up — the launcher exited before the device was ready.");
+            }
+
+            await Task.Delay(StartPollInterval, token);
         }
     }
 
