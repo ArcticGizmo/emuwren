@@ -283,6 +283,16 @@
                                   Foreground="{StaticResource FgBrush}"
                                   Content="Always cold boot (ignore snapshots)" />
 
+                        <!-- Straight to the raw file, for edits the in-app editor doesn't cover. Opens what's
+                             on disk, so it's separate from any unsaved changes here. -->
+                        <StackPanel Spacing="4">
+                            <Button Classes="secondary" Content="Open config.ini in your editor"
+                                    HorizontalAlignment="Left"
+                                    Command="{Binding OpenConfigFileCommand}" />
+                            <TextBlock Classes="help"
+                                       Text="Opens the file on disk in your default editor — save your changes here first, or they won't show." />
+                        </StackPanel>
+
                         <!-- The "any setting" escape hatch: every config.ini key, edited surgically. -->
                         <Expander Header="Advanced — all config.ini keys"
                                   IsEnabled="{Binding CanEditHardware}">

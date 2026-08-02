@@ -84,11 +84,13 @@ internal static class HeadlessRenderer
                             detail.IsConfirmingDelete = false;
                         }
 
-                        // The editor, full-content, with a key posed commented so its greyed row shows.
-                        // BeginEdit only flips a flag — no I/O, no mutation.
+                        // The editor: the top view (hardware fields, Open-config button, Save/Cancel), then
+                        // a second frame with the advanced section open and a key posed commented so its
+                        // greyed row shows. BeginEdit only flips a flag — no I/O, no mutation.
                         detail.BeginEditCommand.Execute(null);
+                        Capture(vm, Path.Combine(outDir, "main_emulators_edit.png"));
                         if (detail.ConfigKeys.Count > 0) detail.ConfigKeys[^1].IsCommented = true;
-                        CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit.png"));
+                        CaptureEditor(vm, Path.Combine(outDir, "main_emulators_edit_advanced.png"));
                         detail.CancelEditCommand.Execute(null);
                     }
 

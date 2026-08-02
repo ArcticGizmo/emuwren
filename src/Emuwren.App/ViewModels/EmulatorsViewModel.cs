@@ -770,6 +770,34 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     }
 
     /// <summary>
+    /// Open the selected AVD's config.ini in the OS default editor, for raw edits alongside the in-app one.
+    /// It shows what's on disk, so the in-app editor's unsaved changes aren't reflected until they're saved.
+    /// </summary>
+    [RelayCommand]
+    private void OpenConfigFile()
+    {
+        if (Selected is not { } avd) return;
+
+        var path = System.IO.Path.Combine(avd.Avd.Directory, "config.ini");
+        if (!System.IO.File.Exists(path))
+        {
+            Fail($"There's no config.ini at {path}.");
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            Note($"Opened {path} in your default editor.");
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't open config.ini: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// The editor's one Save: persist the hardware fields and the advanced config edits together — a single
     /// backup and write (<see cref="Core.Emulator.AvdStore.SaveEdit"/>) — then leave the editor. A bad field
     /// keeps the editor open with the error rather than touching disk.
