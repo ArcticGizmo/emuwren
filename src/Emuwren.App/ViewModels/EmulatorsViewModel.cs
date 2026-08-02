@@ -782,6 +782,36 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         }
     }
 
+    /// <summary>
+    /// Open the captures folder in the file manager — revealing the last screenshot selected when there is
+    /// one, otherwise just opening the folder (created if the first shot hasn't been taken yet, so the button
+    /// always leads somewhere). Same capture location <see cref="ScreenshotAsync"/> writes to.
+    /// </summary>
+    [RelayCommand]
+    private void OpenCapturesFolder()
+    {
+        var directory = System.IO.Path.Combine(System.Environment.CurrentDirectory, "captures");
+        try
+        {
+            if (ScreenshotPath is { Length: > 0 } shot && System.IO.File.Exists(shot))
+            {
+                // Explorer opens the folder with the file highlighted.
+                System.Diagnostics.Process.Start(
+                    new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{shot}\""));
+            }
+            else
+            {
+                System.IO.Directory.CreateDirectory(directory);
+                System.Diagnostics.Process.Start(
+                    new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't open the captures folder: {ex.Message}");
+        }
+    }
+
     // --- Advanced config.ini editor ---
 
     /// <summary>Add a blank live row to the advanced editor for a brand-new key.</summary>

@@ -188,6 +188,15 @@
                                         <Button Classes="secondary" Content="Screenshot"
                                                 Command="{Binding ScreenshotCommand}"
                                                 IsEnabled="{Binding Selected.IsReady}" />
+                                        <!-- Open the captures folder (reveals the last shot if there is one).
+                                             Not gated on the device — past captures are worth reaching even
+                                             when nothing's running. -->
+                                        <Button Classes="secondary" Padding="9,6"
+                                                Command="{Binding OpenCapturesFolderCommand}"
+                                                ToolTip.Tip="Open the captures folder">
+                                            <PathIcon Width="15" Height="15"
+                                                      Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
+                                        </Button>
                                         <Button Classes="secondary" Content="Debug…"
                                                 Command="{Binding OpenDebugCommand}"
                                                 IsEnabled="{Binding Selected.IsReady}" />
