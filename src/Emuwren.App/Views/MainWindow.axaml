@@ -6,6 +6,7 @@
         Width="1280" Height="820"
         MinWidth="820" MinHeight="520"
         Background="{StaticResource FormBgBrush}"
+        Icon="/Assets/emuwren.ico"
         Title="Emuwren">
 
     <Window.Styles>

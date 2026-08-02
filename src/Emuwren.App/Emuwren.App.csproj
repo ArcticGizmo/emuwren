@@ -13,6 +13,7 @@
     <Version>0.1.0</Version>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\emuwren.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

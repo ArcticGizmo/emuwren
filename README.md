@@ -1,6 +1,10 @@
 <h1 align="center">Emuwren</h1>
 
 <p align="center">
+ <img src="./landing-icon.png" width="150"  />
+</p>
+
+<p align="center">
 <strong>A desktop front end for the Android CLI — its setup, its SDK packages, and your emulators.</strong>
 </p>
 
