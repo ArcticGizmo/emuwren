@@ -141,6 +141,7 @@ internal static class HeadlessRenderer
                 RenderCreateAvdForm(outDir, services);
                 RenderCreateAvdModal(outDir);
                 RenderDebugWindow(outDir, services);
+                RenderUpdateButton(outDir, services);
             }
             finally
             {
@@ -342,6 +343,21 @@ internal static class HeadlessRenderer
         Dispatcher.UIThread.RunJobs();
         window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "operation_create_avd.png"));
         window.Close();
+    }
+
+    /// <summary>
+    /// The "Update to v…" call-to-action in the nav, posed with a version so it's visible: a dev or headless
+    /// build is never Velopack-installed, so a real check reports "not applicable" and the button hides. The
+    /// version is set directly — a read-only pose, nothing is downloaded or applied.
+    /// </summary>
+    static void RenderUpdateButton(string outDir, AppServices services)
+    {
+        var vm = new MainWindowViewModel(services);
+        if (vm.Pages.OfType<HomeViewModel>().FirstOrDefault() is { } home)
+            PumpUntil(() => !home.IsRefreshing && home.Steps.Count > 0);
+
+        vm.AvailableVersion = "0.2.0";
+        Capture(vm, Path.Combine(outDir, "update_available.png"));
     }
 
     static void Capture(MainWindowViewModel vm, string path)

@@ -9,6 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.3] - 2026-08-03
+
+### Changed
+
+- **The "update available" notice is a blue button above Settings**, not a banner across the top — it takes
+  you to the update.
+
+---
+
 ## [v0.1.2] - 2026-08-03
 
 ### Added

@@ -48,8 +48,18 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty] private PageViewModel _currentPage;
 
-    /// <summary>Non-null when a newer version is available; drives the top notification bar.</summary>
-    [ObservableProperty] private string? _updateNotice;
+    /// <summary>
+    /// The version a newer release offers, or null. Drives the blue "Update to v…" button above Settings —
+    /// a notification affordance that routes to About, where the download / install / restart actually
+    /// happens (applying stays explicit and user-driven).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(UpdateButtonLabel))]
+    private string? _availableVersion;
+
+    public bool HasUpdate => AvailableVersion is { Length: > 0 };
+
+    public string UpdateButtonLabel => $"Update to v{AvailableVersion}";
 
     /// <summary>True when this is an isolated dev instance — drives the pink "- DEV" nav badge.</summary>
     public bool IsDevInstance => AppProfile.IsDev;
@@ -169,8 +179,15 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void Navigate(PageViewModel page) => CurrentPage = page;
 
+    /// <summary>Take the user to About, where the update is downloaded, installed, and the app restarts.
+    /// Kicks its check on arrival so the Install button is one click away.</summary>
     [RelayCommand]
-    private void DismissUpdateNotice() => UpdateNotice = null;
+    private async Task ShowUpdateAsync()
+    {
+        CurrentPage = About;
+        if (About.CheckForUpdatesCommand.CanExecute(null))
+            await About.CheckForUpdatesCommand.ExecuteAsync(null);
+    }
 
     partial void OnCurrentPageChanged(PageViewModel value)
     {
@@ -178,7 +195,12 @@ public partial class MainWindowViewModel : ViewModelBase
             page.IsActive = ReferenceEquals(page, value);
     }
 
-    async Task CheckForUpdatesAsync() => UpdateNotice = await UpdateChecker.CheckAsync();
+    async Task CheckForUpdatesAsync()
+    {
+        var result = await UpdateChecker.CheckDetailedAsync();
+        if (result.Availability == UpdateAvailability.Available)
+            AvailableVersion = result.AvailableVersion;
+    }
 }
 
 /// <summary>

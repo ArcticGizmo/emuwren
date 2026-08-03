@@ -73,6 +73,14 @@
 
                 <!-- Pinned to the bottom of the nav, below the workflow pages -->
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,4,8,10" Spacing="2">
+                    <!-- Update call-to-action: blue, above Settings, shown only when a newer release exists.
+                         It routes to About, where the download/install/restart happens. -->
+                    <Button Classes="primary" IsVisible="{Binding HasUpdate}"
+                            Command="{Binding ShowUpdateCommand}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            CornerRadius="8" Padding="10,8" Margin="0,2,0,8">
+                        <TextBlock Text="{Binding UpdateButtonLabel}" />
+                    </Button>
                     <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Margin="4,0,4,4" />
                     <Button Classes="nav" Command="{Binding NavigateCommand}" CommandParameter="{Binding Settings}">
                         <Border Classes="navitem" Classes.active="{Binding Settings.IsActive}">
@@ -131,19 +139,6 @@
         </Border>
 
         <!-- Content -->
-        <DockPanel Grid.Column="1" LastChildFill="True">
-            <!-- Update-available notice (notification only; does not auto-update) -->
-            <Border DockPanel.Dock="Top" Padding="16,8" Background="{StaticResource AccentBrush}"
-                    IsVisible="{Binding UpdateNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Text="{Binding UpdateNotice}" Foreground="#0B1220"
-                               VerticalAlignment="Center" TextWrapping="Wrap" />
-                    <Button Grid.Column="1" Content="Dismiss" Command="{Binding DismissUpdateNoticeCommand}"
-                            Background="Transparent" Foreground="#0B1220" />
-                </Grid>
-            </Border>
-
-            <ContentControl Content="{Binding CurrentPage}" Margin="0" />
-        </DockPanel>
+        <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" Margin="0" />
     </Grid>
 </Window>
