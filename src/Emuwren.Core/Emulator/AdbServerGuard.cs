@@ -27,6 +27,14 @@ public sealed record AdbServerStatus(IReadOnlyList<RunningProcess> Processes)
 public sealed record AdbStopResult(
     bool Stopped, bool Forced, string Message, IReadOnlyList<RunningProcess> Survivors);
 
+/// <summary>What stopping the running emulators achieved. The emulator equivalent of <see cref="AdbStopResult"/>,
+/// minus <c>Forced</c> — there is no polite route, so every stop is a forced one.</summary>
+/// <param name="Stopped">No emulator process is running out of the SDK any more.</param>
+/// <param name="Message">A user-facing sentence.</param>
+/// <param name="Survivors">Emulator processes still running, when <paramref name="Stopped"/> is false.</param>
+public sealed record EmulatorStopResult(
+    bool Stopped, string Message, IReadOnlyList<RunningProcess> Survivors);
+
 /// <summary>
 /// Checks and stops the adb server.
 /// </summary>
@@ -114,4 +122,68 @@ public sealed class AdbServerGuard(IProcessRunner runner, SdkTools tools, IProce
     /// one of them.
     /// </summary>
     public IReadOnlyList<RunningProcess> HoldersOf(IEnumerable<string> roots) => processes.UnderAnyOf(roots);
+
+    /// <summary>
+    /// The reverse lookup: processes actually holding a handle to any of <paramref name="filePaths"/>,
+    /// whatever they are — the precise answer to "what's locking this?", used to name the real culprit rather
+    /// than guess from where an executable lives.
+    /// </summary>
+    public IReadOnlyList<RunningProcess> HoldersOfFiles(IEnumerable<string> filePaths)
+        => processes.HoldersOfFiles(filePaths);
+
+    /// <summary>Force-end one process by id. Returns false if it couldn't be ended or was already gone.</summary>
+    public bool Terminate(int id) => processes.Terminate(id);
+
+    /// <summary>The SDK's emulator directory, where <c>emulator.exe</c> and the <c>qemu-system-*</c> binaries
+    /// it launches live. Null when the emulator package isn't installed.</summary>
+    string? EmulatorDirectory =>
+        tools.EmulatorPath is { } exe ? Path.GetDirectoryName(exe) : null;
+
+    /// <summary>
+    /// Emulator processes running out of the SDK — the <c>emulator.exe</c> launcher and the
+    /// <c>qemu-system-*</c> VM it starts. Read from the process list, so this <b>never</b> starts adb or the
+    /// emulator, the same rule <see cref="Status"/> follows.
+    /// </summary>
+    /// <remarks>
+    /// A live emulator here holds its AVD's disk images open — <c>pstore.bin</c>, <c>userdata-qemu.img</c> and
+    /// the rest — <i>and</i> the SDK's own emulator binaries. That's what makes "Delete every virtual device"
+    /// and "Delete the SDK" fail with an access-denied on a file the user never chose. Detection is by
+    /// executable location (same best-effort basis as <see cref="HoldersOf"/>): it catches an emulator started
+    /// from this SDK, but not one from a different SDK, whose files it can't know.
+    /// </remarks>
+    public IReadOnlyList<RunningProcess> RunningEmulators()
+        => EmulatorDirectory is { } dir ? processes.UnderAnyOf([dir]) : [];
+
+    /// <summary>
+    /// Force-stop every running emulator by terminating its process tree, then re-check and report what — if
+    /// anything — survived.
+    /// </summary>
+    /// <remarks>
+    /// There is deliberately no polite route the way <see cref="Stop"/> has one. The graceful stop
+    /// (<c>emulator stop &lt;serial&gt;</c>) needs the adb server, which teardown takes down first, and the
+    /// device is about to be deleted anyway — so this pulls the plug rather than asking. A process that won't
+    /// die is reported by name, exactly as a stubborn adb server is, so the user knows what to close by hand.
+    /// </remarks>
+    public EmulatorStopResult StopEmulators(Action<string>? onOutput = null)
+    {
+        var running = RunningEmulators();
+        if (running.Count == 0)
+            return new EmulatorStopResult(true, "No emulator was running.", []);
+
+        foreach (var process in running)
+        {
+            onOutput?.Invoke($"Terminating {process.Describe}.");
+            processes.Terminate(process.Id);
+        }
+
+        var survivors = RunningEmulators();
+        if (survivors.Count == 0)
+            return new EmulatorStopResult(true,
+                $"Stopped {running.Count} running emulator{(running.Count == 1 ? "" : "s")}.", []);
+
+        var names = string.Join(", ", survivors.Select(p => p.Describe));
+        return new EmulatorStopResult(false,
+            $"Couldn't stop {names}. Close {(survivors.Count == 1 ? "it" : "them")} by hand and try again.",
+            survivors);
+    }
 }

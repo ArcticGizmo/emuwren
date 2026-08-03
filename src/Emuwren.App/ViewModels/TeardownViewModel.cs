@@ -6,10 +6,40 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Emuwren.Core.Operations;
+using Emuwren.Core.Processes;
 using Emuwren.Core.Teardown;
 using static Emuwren.App.Theme;
 
 namespace Emuwren.App.ViewModels;
+
+/// <summary>
+/// One process holding a handle to an AVD's files, as a row with a Kill button. Found by the reverse lookup,
+/// so it names the real culprit — the emulator, but equally Android Studio or an antivirus — that a delete
+/// would otherwise fail on with an unhelpful "access denied".
+/// </summary>
+public sealed partial class TeardownHolderViewModel(RunningProcess process, Func<int, Task> kill) : ViewModelBase
+{
+    public int Id => process.Id;
+
+    /// <summary>"qemu-system-x86_64 (31337)" — enough to recognise it in Task Manager.</summary>
+    public string Describe => process.Describe;
+
+    /// <summary>Where it's running from, when that could be read. Blank for elevated or other-user holders.</summary>
+    public string? Path => process.ExecutablePath;
+
+    public bool HasPath => Path is { Length: > 0 };
+
+    [ObservableProperty] private bool _isKilling;
+
+    [RelayCommand]
+    private async Task KillAsync()
+    {
+        if (IsKilling) return;
+        IsKilling = true;
+        try { await kill(Id); }
+        finally { IsKilling = false; }
+    }
+}
 
 /// <summary>One teardown action as a tickable row, with what it would actually destroy.</summary>
 public sealed partial class TeardownItemViewModel(TeardownItem item) : ViewModelBase
@@ -58,6 +88,10 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
     public event Action<OperationProgressViewModel>? OperationStarted;
 
     public ObservableCollection<TeardownItemViewModel> Items { get; } = [];
+
+    /// <summary>Processes holding an AVD's files open right now, each killable on its own — the reverse
+    /// lookup's answer to "what's stopping my devices from deleting?".</summary>
+    public ObservableCollection<TeardownHolderViewModel> Holders { get; } = [];
 
     [ObservableProperty] private bool _isRefreshing;
     [ObservableProperty] private bool _isBusy;
@@ -124,6 +158,7 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
         try
         {
             var items = await AppServices.RunAsync(() => _services.Teardown.Inspect());
+            var holders = await AppServices.RunAsync(() => _services.Teardown.AvdFileHolders());
 
             foreach (var existing in Items) existing.PropertyChanged -= OnItemChanged;
             Items.Clear();
@@ -134,6 +169,10 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
                 row.PropertyChanged += OnItemChanged;
                 Items.Add(row);
             }
+
+            Holders.Clear();
+            foreach (var holder in holders)
+                Holders.Add(new TeardownHolderViewModel(holder, KillHolderAsync));
 
             SelectedCount = 0;
             var available = items.Count(i => i.Available);
@@ -155,6 +194,29 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
     {
         if (e.PropertyName != nameof(TeardownItemViewModel.IsSelected)) return;
         SelectedCount = Items.Count(i => i.IsSelected);
+    }
+
+    /// <summary>
+    /// End one holding process, then re-inspect so the list reflects reality — the kill is only believed once
+    /// the process is gone. Driven solely by the user clicking Kill on a specific row.
+    /// </summary>
+    async Task KillHolderAsync(int id)
+    {
+        var describe = Holders.FirstOrDefault(h => h.Id == id)?.Describe ?? $"pid {id}";
+        try
+        {
+            var gone = await AppServices.RunAsync(() => _services.Teardown.KillHolder(id));
+            if (gone) Note($"Stopped {describe}.");
+            else Fail($"Couldn't stop {describe}. It may be elevated — try closing it yourself.");
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't stop {describe}: {ex.Message}");
+        }
+        finally
+        {
+            await RefreshAsync();
+        }
     }
 
     [RelayCommand]

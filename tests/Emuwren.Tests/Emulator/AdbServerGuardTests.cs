@@ -219,4 +219,93 @@ public class AdbServerGuardTests
 
         Assert.Single(guard.HoldersOf([Sdk]));
     }
+
+    // --- Running emulators ---
+
+    static readonly string EmulatorExe = Path.Combine(Sdk, "emulator", "emulator.exe");
+    static readonly string Qemu = Path.Combine(Sdk, "emulator", "qemu", "windows-x86_64", "qemu-system-x86_64.exe");
+
+    /// <summary>The emulator half needs emulator.exe to resolve, so its directory is known.</summary>
+    static (AdbServerGuard Guard, RecordingProcessRunner Process, FakeProcessInspector Processes) BuildWithEmulator(
+        FakeProcessInspector? processes = null)
+    {
+        var probe = new FakeFileProbe()
+            .WithDirectory(Path.Combine(Sdk, "platform-tools"))
+            .WithFile(Adb)
+            .WithFile(EmulatorExe);
+        var editor = new FakeEnvironmentEditor().WithPath("")
+            .WithVariable(EnvironmentService.AndroidHomeVar, Sdk);
+        var tools = new SdkTools(new EnvironmentService(editor, probe), probe);
+
+        var inspector = processes ?? new FakeProcessInspector();
+        var runner = new RecordingProcessRunner();
+        return (new AdbServerGuard(runner, tools, inspector), runner, inspector);
+    }
+
+    [Fact]
+    public void Reads_running_emulators_from_the_process_list_without_starting_anything()
+    {
+        // The qemu VM runs from deep under the SDK's emulator folder; it's the process that holds pstore.bin.
+        var (guard, process, _) = BuildWithEmulator(new FakeProcessInspector().With(31337, "qemu-system-x86_64", Qemu));
+
+        var running = guard.RunningEmulators();
+
+        Assert.Equal("qemu-system-x86_64 (31337)", Assert.Single(running).Describe);
+        // Detecting one must never shell out — asking adb or the emulator would start what we're detecting.
+        Assert.Empty(process.Calls);
+    }
+
+    [Fact]
+    public void Reports_no_running_emulators_when_the_emulator_package_isnt_installed()
+    {
+        // With no emulator.exe, its directory is unknown, so there's nothing to match against — and a qemu
+        // from some other SDK isn't ours to claim.
+        var (guard, _, _) = Build(processes: new FakeProcessInspector()
+            .With(1, "qemu-system-x86_64", @"D:\other-sdk\emulator\qemu-system-x86_64.exe"));
+
+        Assert.Empty(guard.RunningEmulators());
+    }
+
+    [Fact]
+    public void Stopping_emulators_when_none_run_does_nothing()
+    {
+        var (guard, _, processes) = BuildWithEmulator();
+
+        var result = guard.StopEmulators();
+
+        Assert.True(result.Stopped);
+        Assert.Contains("No emulator was running", result.Message);
+        Assert.Empty(processes.Terminated);
+    }
+
+    [Fact]
+    public void Stopping_emulators_terminates_every_running_process()
+    {
+        // Both the launcher and the qemu VM it spawned, each running from the SDK's emulator folder.
+        var processes = new FakeProcessInspector()
+            .With(100, "emulator", EmulatorExe)
+            .With(200, "qemu-system-x86_64", Qemu);
+        var (guard, _, _) = BuildWithEmulator(processes);
+
+        var result = guard.StopEmulators();
+
+        Assert.True(result.Stopped);
+        Assert.Contains("Stopped 2 running emulators", result.Message);
+        Assert.Equal([100, 200], processes.Terminated);
+    }
+
+    [Fact]
+    public void An_emulator_that_cannot_be_terminated_is_reported_with_what_to_close()
+    {
+        var processes = new FakeProcessInspector().With(31337, "qemu-system-x86_64", Qemu);
+        processes.TerminateFails = true;
+        var (guard, _, _) = BuildWithEmulator(processes);
+
+        var result = guard.StopEmulators();
+
+        Assert.False(result.Stopped);
+        Assert.Contains("qemu-system-x86_64 (31337)", result.Message);
+        Assert.Contains("by hand", result.Message);
+        Assert.Single(result.Survivors);
+    }
 }

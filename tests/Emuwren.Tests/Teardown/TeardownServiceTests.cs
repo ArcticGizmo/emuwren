@@ -3,6 +3,7 @@ using Emuwren.Core.Emulator;
 using Emuwren.Core.Env;
 using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
+using Emuwren.Core.Sdk;
 using Emuwren.Core.Settings;
 using Emuwren.Core.Store;
 using Emuwren.Core.Teardown;
@@ -65,7 +66,8 @@ public class TeardownServiceTests : IDisposable
         FakeEnvironmentEditor Editor,
         RecordingProcessRunner Process,
         FakeFileProbe Probe,
-        FakeProcessInspector Processes);
+        FakeProcessInspector Processes,
+        IEmuwrenPaths Store);
 
     Rig Build(
         string? userAndroidHome = null,
@@ -114,18 +116,21 @@ public class TeardownServiceTests : IDisposable
         var locator = new AndroidCliLocator(probe);
         CliSearchContext Context() => new(null, [@"C:\winget"], @"C:\nope", @"C:\nope");
 
+        var store = new EmuwrenPaths(Path.Combine(Path.GetTempPath(), "emuwren-td-" + Guid.NewGuid().ToString("N")));
+        var cliInfo = new CliInfoCache(store);
+        var sdkCache = new SdkCatalogCache(store);
+
         var cliRunner = new AndroidCliRunner(process, locator, settings, Context);
-        var cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(process, probe, locator, Context),
-            new CliInfoCache(new EmuwrenPaths(Path.Combine(Path.GetTempPath(), "emuwren-td-" + Guid.NewGuid().ToString("N")))));
+        var cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(process, probe, locator, Context), cliInfo);
         var tools = new SdkTools(environment, probe);
         var inspector = processes ?? new FakeProcessInspector();
         var guard = new AdbServerGuard(process, tools, inspector);
         var adb = new AdbService(process, tools, guard);
 
         var service = new TeardownService(editor, environment, cli, locator, _avds.Store, adb,
-            process, probe, Context, _paths, guard);
+            process, probe, Context, _paths, guard, sdkCache, cliInfo);
 
-        return new Rig(service, editor, process, probe, inspector);
+        return new Rig(service, editor, process, probe, inspector, store);
     }
 
     static TeardownItem Item(IReadOnlyList<TeardownItem> items, TeardownAction action)
@@ -770,6 +775,183 @@ public class TeardownServiceTests : IDisposable
         Assert.True(Item(Build().Service.Inspect(), TeardownAction.DeleteAllAvds).AlreadyDone);
     }
 
+    [Fact]
+    public void Deletes_an_avd_even_when_it_holds_a_read_only_file()
+    {
+        // The real bug: a read-only pstore.bin makes Directory.Delete throw "access denied" — not a lock, so
+        // retrying can't help — and leaves the device half-deleted. The attribute must be cleared first.
+        _avds.Add("medium_phone");
+        var pstore = Path.Combine(_avds.Root, "medium_phone.avd", "data", "misc", "pstore", "pstore.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(pstore)!);
+        File.WriteAllBytes(pstore, new byte[64]);
+        File.SetAttributes(pstore, FileAttributes.ReadOnly);
+
+        var outcome = Build().Service.Execute(
+            [TeardownAction.DeleteAllAvds], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.False(Directory.Exists(Path.Combine(_avds.Root, "medium_phone.avd")));
+        Assert.Empty(_avds.Store.List());
+    }
+
+    [Fact]
+    public void Deletes_an_avd_even_when_its_pointer_is_read_only()
+    {
+        _avds.Add("medium_phone");
+        var pointer = Path.Combine(_avds.Root, "medium_phone.ini");
+        File.SetAttributes(pointer, FileAttributes.ReadOnly);
+
+        var outcome = Build().Service.Execute(
+            [TeardownAction.DeleteAllAvds], TeardownService.ConfirmationPhrase).Single();
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.False(File.Exists(pointer));
+    }
+
+    // --- Running emulators ---
+
+    /// <summary>emulator.exe under the sandbox SDK, so its directory resolves and detection can run.</summary>
+    string EmulatorExe => Path.Combine(SdkRoot, "emulator", "emulator.exe");
+
+    /// <summary>The qemu VM the emulator launches — the process that actually holds pstore.bin open.</summary>
+    string QemuExe => Path.Combine(SdkRoot, "emulator", "qemu", "windows-x86_64", "qemu-system-x86_64.exe");
+
+    [Fact]
+    public void No_emulator_running_reads_as_nothing_to_do()
+        => Assert.True(Item(Build().Service.Inspect(), TeardownAction.StopEmulators).AlreadyDone);
+
+    [Fact]
+    public void A_running_emulator_is_offered_as_its_own_action()
+    {
+        var rig = Build(processes: new FakeProcessInspector().With(31337, "qemu-system-x86_64", QemuExe));
+        rig.Probe.WithFile(EmulatorExe);
+
+        var item = Item(rig.Service.Inspect(), TeardownAction.StopEmulators);
+
+        Assert.True(item.Available);
+        Assert.Contains("qemu-system-x86_64 (31337)", item.Detail);
+        // Honest that it's a forced stop, since that's the one surprising thing about it.
+        Assert.Contains("forcibly", item.Detail);
+    }
+
+    [Fact]
+    public void Stopping_emulators_runs_first_of_all()
+    {
+        // A live emulator holds both the AVD images and the SDK's qemu binaries, so it has to go before the
+        // adb server and before any delete — whatever order the actions were ticked in.
+        var plan = Build().Service.Plan(
+        [
+            TeardownAction.DeleteAllAvds,
+            TeardownAction.StopAdbServer,
+            TeardownAction.StopEmulators,
+        ]);
+
+        Assert.Equal(TeardownAction.StopEmulators.ToString(), plan[0].Id);
+        Assert.Equal(TeardownAction.StopAdbServer.ToString(), plan[1].Id);
+    }
+
+    [Fact]
+    public void Stopping_a_running_emulator_frees_the_avds_so_they_delete()
+    {
+        // The pstore.bin case: a live emulator holds the AVD's images open, so deleting them would fail on
+        // locked files. Stopping it first — which teardown now does — clears the way in one run.
+        _avds.Add("medium_phone");
+        var rig = Build(processes: new FakeProcessInspector().With(31337, "qemu-system-x86_64", QemuExe));
+        rig.Probe.WithFile(EmulatorExe);
+
+        var outcomes = rig.Service.Execute(
+            [TeardownAction.StopEmulators, TeardownAction.DeleteAllAvds],
+            TeardownService.ConfirmationPhrase);
+
+        Assert.All(outcomes, o => Assert.True(o.Succeeded, o.Message));
+        Assert.Contains(31337, rig.Processes.Terminated);
+        Assert.Empty(_avds.Store.List());
+    }
+
+    [Fact]
+    public void An_emulator_from_another_sdk_isnt_claimed_as_ours_to_stop()
+    {
+        // Detection is by where the executable lives. A qemu from a different SDK holds its own files, not
+        // this SDK's, so this page has nothing true to say about it.
+        var rig = Build(processes: new FakeProcessInspector()
+            .With(9, "qemu-system-x86_64", @"D:\other-sdk\emulator\qemu-system-x86_64.exe"));
+        rig.Probe.WithFile(EmulatorExe);
+
+        Assert.True(Item(rig.Service.Inspect(), TeardownAction.StopEmulators).AlreadyDone);
+    }
+
+    // --- The reverse lookup: what's locking the AVDs ---
+
+    [Fact]
+    public void No_locked_avd_files_means_no_holders()
+    {
+        _avds.Add("medium_phone");
+
+        Assert.Empty(Build().Service.AvdFileHolders());
+    }
+
+    [Fact]
+    public void Names_whatever_is_holding_an_avds_files_open()
+    {
+        // The whole point of the reverse lookup: it catches a holder the image heuristic can't — here an
+        // IDE, running from nowhere near the SDK, with a handle on pstore.bin.
+        _avds.Add("medium_phone");
+        var pstore = Path.Combine(_avds.Root, "medium_phone.avd", "pstore.bin");
+        File.WriteAllText(pstore, "");
+        var rig = Build(processes: new FakeProcessInspector()
+            .WithHolder(pstore, 1234, "studio64", @"C:\Program Files\Android\Android Studio\bin\studio64.exe"));
+
+        var holder = Assert.Single(rig.Service.AvdFileHolders());
+
+        Assert.Equal("studio64 (1234)", holder.Describe);
+    }
+
+    [Fact]
+    public void The_same_holder_across_several_files_is_listed_once()
+    {
+        _avds.Add("medium_phone");
+        var dir = Path.Combine(_avds.Root, "medium_phone.avd");
+        var pstore = Path.Combine(dir, "pstore.bin");
+        var userdata = Path.Combine(dir, "userdata-qemu.img");
+        File.WriteAllText(pstore, "");
+        File.WriteAllText(userdata, "");
+        var rig = Build(processes: new FakeProcessInspector()
+            .WithHolder(pstore, 31337, "qemu-system-x86_64")
+            .WithHolder(userdata, 31337, "qemu-system-x86_64"));
+
+        Assert.Single(rig.Service.AvdFileHolders());
+    }
+
+    [Fact]
+    public void Killing_a_holder_ends_it_and_it_drops_off_the_list()
+    {
+        _avds.Add("medium_phone");
+        var pstore = Path.Combine(_avds.Root, "medium_phone.avd", "pstore.bin");
+        File.WriteAllText(pstore, "");
+        var rig = Build(processes: new FakeProcessInspector()
+            .WithHolder(pstore, 1234, "studio64"));
+
+        Assert.True(rig.Service.KillHolder(1234));
+
+        Assert.Contains(1234, rig.Processes.Terminated);
+        Assert.Empty(rig.Service.AvdFileHolders());
+    }
+
+    [Fact]
+    public void A_holder_that_wont_die_is_reported_as_still_there()
+    {
+        _avds.Add("medium_phone");
+        var pstore = Path.Combine(_avds.Root, "medium_phone.avd", "pstore.bin");
+        File.WriteAllText(pstore, "");
+        var processes = new FakeProcessInspector().WithHolder(pstore, 1234, "studio64");
+        processes.TerminateFails = true;
+        var rig = Build(processes: processes);
+
+        Assert.False(rig.Service.KillHolder(1234));
+        // Still holding, so it stays on the list to be dealt with by hand.
+        Assert.Single(rig.Service.AvdFileHolders());
+    }
+
     // --- Ordering and reporting ---
 
     [Fact]
@@ -877,6 +1059,55 @@ public class TeardownServiceTests : IDisposable
         var after = rig.Service.Inspect();
         Assert.All(after, item => Assert.False(item.Available,
             $"“{item.Title}” still reports something to do: {item.Detail}"));
+    }
+
+    // --- The app's own caches ---
+
+    [Fact]
+    public void Teardown_clears_the_stale_sdk_and_cli_caches()
+    {
+        // The reported bug: teardown removes the CLI and SDK, but the SDK page kept listing packages as
+        // "installed" — it was reading sdk-catalog.json, an app-owned cache teardown never invalidated. Both
+        // convenience caches must be dropped so the next page load reads reality, not a torn-down machine's
+        // ghost. (See the SDK-page cache in SdkCatalogCache — its key doesn't depend on the SDK existing.)
+        var rig = Build();
+        Directory.CreateDirectory(rig.Store.Root);
+        File.WriteAllText(rig.Store.SdkCacheFile, "{}");
+        File.WriteAllText(rig.Store.CliInfoCacheFile, "{}");
+
+        try
+        {
+            rig.Service.Execute([TeardownAction.ClearAndroidHome], TeardownService.ConfirmationPhrase);
+
+            Assert.False(File.Exists(rig.Store.SdkCacheFile), "the SDK catalogue cache should be cleared");
+            Assert.False(File.Exists(rig.Store.CliInfoCacheFile), "the cached android info should be cleared");
+        }
+        finally
+        {
+            try { if (Directory.Exists(rig.Store.Root)) Directory.Delete(rig.Store.Root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void A_refused_teardown_leaves_the_caches_alone()
+    {
+        // Cache-clearing is part of a real run, not a side effect of merely calling Execute — a wrong
+        // confirmation phrase must change nothing at all, caches included.
+        var rig = Build();
+        Directory.CreateDirectory(rig.Store.Root);
+        File.WriteAllText(rig.Store.SdkCacheFile, "{}");
+
+        try
+        {
+            Assert.Throws<ArgumentException>(() =>
+                rig.Service.Execute([TeardownAction.ClearAndroidHome], "nope"));
+
+            Assert.True(File.Exists(rig.Store.SdkCacheFile), "a refused run must not touch the caches");
+        }
+        finally
+        {
+            try { if (Directory.Exists(rig.Store.Root)) Directory.Delete(rig.Store.Root, recursive: true); } catch { }
+        }
     }
 
     sealed class StubSettings : ISettingsStore

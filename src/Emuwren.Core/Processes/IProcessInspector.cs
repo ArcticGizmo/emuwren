@@ -29,11 +29,23 @@ public interface IProcessInspector
     /// <remarks>
     /// Best-effort by design. It finds a process by where its <i>image</i> lives, which catches the cases
     /// that actually bite (adb and the emulator running out of the SDK), but it cannot see a process holding
-    /// SDK files from elsewhere — Android Studio, say. True handle enumeration would need the Restart
-    /// Manager API; this is the 95% answer, and the failure mode is a delete that reports which files were
-    /// locked rather than a silent one.
+    /// SDK files from elsewhere — Android Studio, say. That gap is what <see cref="HoldersOfFiles"/> closes:
+    /// this stays the cheap, fake-friendly way to pick <i>our own</i> processes to stop, and the reverse
+    /// lookup is the precise way to diagnose who's actually locking a given file.
     /// </remarks>
     IReadOnlyList<RunningProcess> UnderAnyOf(IEnumerable<string> roots);
+
+    /// <summary>
+    /// The reverse of <see cref="UnderAnyOf"/>: given specific files, the processes that currently hold a
+    /// handle to any of them. This is the true answer to "what's locking this?" — it sees <i>every</i>
+    /// holder, whatever its executable is or wherever it lives (Android Studio, an emulator from another SDK,
+    /// an antivirus scanner mid-scan), which the image-location heuristic cannot.
+    /// </summary>
+    /// <remarks>
+    /// Backed by the Windows Restart Manager on the real implementation, and empty off Windows. System and
+    /// critical processes are excluded — they must never appear in a list that offers to end them.
+    /// </remarks>
+    IReadOnlyList<RunningProcess> HoldersOfFiles(IEnumerable<string> filePaths);
 
     /// <summary>Ask a process to end, forcibly. Returns false if it couldn't be killed or had already gone.</summary>
     bool Terminate(int id);
@@ -90,6 +102,23 @@ public sealed class ProcessInspector : IProcessInspector
         }
 
         return holders;
+    }
+
+    public IReadOnlyList<RunningProcess> HoldersOfFiles(IEnumerable<string> filePaths)
+    {
+        var files = filePaths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (files.Length == 0 || !OperatingSystem.IsWindows()) return [];
+
+        try { return RestartManager.WhoIsLocking(files); }
+        catch
+        {
+            // The Restart Manager is best-effort: if a session can't be opened we'd rather report no reverse
+            // lookup than crash a read-only inspection. The image-location holder check still stands.
+            return [];
+        }
     }
 
     public bool Terminate(int id)

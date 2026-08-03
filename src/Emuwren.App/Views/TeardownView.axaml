@@ -64,6 +64,38 @@
                     </StackPanel>
                 </Border>
 
+                <!-- What's holding the virtual devices open. Populated by the reverse lookup, so it names the
+                     real culprit — the emulator, but equally Android Studio or an antivirus — that a delete
+                     would otherwise fail on. Each is killed on its own, by a deliberate click, because some
+                     of them are things the app has no business force-ending on its own. -->
+                <Border Classes="panel" IsVisible="{Binding Holders.Count}"
+                        BorderBrush="{StaticResource WarnBrush}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="phead" Text="PROCESSES LOCKING YOUR VIRTUAL DEVICES"
+                                   Foreground="{StaticResource WarnBrush}" />
+                        <TextBlock Classes="help" TextWrapping="Wrap"
+                                   Text="These processes hold an AVD's files open, so deleting the devices would fail on locked files. Stop the ones you recognise as safe to close, then re-check. The app won't force-end anything here without your click." />
+                        <ItemsControl ItemsSource="{Binding Holders}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TeardownHolderViewModel">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,5">
+                                        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Describe}" Classes="field"
+                                                       FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Path}" Classes="help" FontSize="11"
+                                                       IsVisible="{Binding HasPath}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Classes="danger" Content="Kill"
+                                                VerticalAlignment="Center"
+                                                Command="{Binding KillCommand}"
+                                                IsEnabled="{Binding !IsKilling}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
                 <!-- Confirmation. Two gates: a tick and the typed phrase. -->
                 <Border Classes="panel" IsVisible="{Binding HasSelection}"
                         BorderBrush="{StaticResource DangerBrush}">

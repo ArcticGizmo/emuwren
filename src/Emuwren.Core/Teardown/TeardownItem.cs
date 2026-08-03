@@ -14,6 +14,13 @@ public enum TeardownAction
     /// </summary>
     StopAdbServer,
 
+    /// <summary>
+    /// Force-stop any running emulator. Not destructive to what setup created — the AVD survives — but a
+    /// prerequisite for deleting the AVDs or the SDK: a live emulator holds its disk images and the SDK's own
+    /// emulator binaries open, so a delete fails on locked files while it's up.
+    /// </summary>
+    StopEmulators,
+
     /// <summary>Delete the user-scope <c>ANDROID_HOME</c>.</summary>
     ClearAndroidHome,
 

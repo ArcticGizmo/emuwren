@@ -9,6 +9,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.1] - 2026-08-03
+
+### Added
+
+- **Teardown stops a running emulator before deleting its device** — a live one holds the disk images
+  open, so the delete used to fail on locked files.
+- **"Processes locking your virtual devices"** names the real handle-holder — the emulator, but equally
+  Android Studio or an antivirus mid-scan — each with its own Kill button. Windows is asked who holds the
+  file, rather than guessing from where a process runs.
+
+### Fixed
+
+- **Read-only files no longer defeat a delete.** A lone read-only `pstore.bin` used to half-delete an AVD
+  and leave the remnant behind; the attribute is cleared first now. The same fix hardens "Delete the SDK",
+  whose system images are read-only wholesale.
+- **Teardown clears its own caches**, so the SDK page stops listing packages as "installed" seconds after
+  they were deleted.
+
+---
+
 ## [v0.1.0] - 2026-08-03
 
 ### Added

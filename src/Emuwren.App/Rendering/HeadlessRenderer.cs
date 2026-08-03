@@ -66,6 +66,24 @@ internal static class HeadlessRenderer
 
                     Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
 
+                    // A second Teardown frame with the "processes locking your virtual devices" panel
+                    // populated. Posed directly with representative holders — an emulator and an IDE — rather
+                    // than found on this machine, and the Kill callback is a no-op, so this renders the panel
+                    // without ever ending a real process. (The real list comes from the reverse lookup.)
+                    if (page is TeardownViewModel locked)
+                    {
+                        locked.Holders.Add(new TeardownHolderViewModel(
+                            new Core.Processes.RunningProcess(31337, "qemu-system-x86_64",
+                                @"C:\Users\you\AppData\Local\Android\Sdk\emulator\qemu\windows-x86_64\qemu-system-x86_64.exe"),
+                            _ => Task.CompletedTask));
+                        locked.Holders.Add(new TeardownHolderViewModel(
+                            new Core.Processes.RunningProcess(8420, "studio64",
+                                @"C:\Program Files\Android\Android Studio\bin\studio64.exe"),
+                            _ => Task.CompletedTask));
+                        CaptureScrolledToBottom(vm, Path.Combine(outDir, "main_teardown_locked.png"));
+                        locked.Holders.Clear();
+                    }
+
                     // The emulator detail views: the overview (default), its delete confirmation posed
                     // rather than triggered, and the full-content editor.
                     if (page is EmulatorsViewModel detail && detail.Avds.Count > 0)
@@ -289,6 +307,22 @@ internal static class HeadlessRenderer
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(path);
+        window.Close();
+    }
+
+    /// <summary>Capture the main window scrolled to the bottom, so a panel below the fold is in frame.</summary>
+    static void CaptureScrolledToBottom(MainWindowViewModel vm, string path)
+    {
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        foreach (var scroller in window.GetVisualDescendants().OfType<ScrollViewer>())
+            scroller.Offset = scroller.Offset.WithY(scroller.Extent.Height);
+        Dispatcher.UIThread.RunJobs();
+        Dispatcher.UIThread.RunJobs();
+
         window.CaptureRenderedFrame()?.Save(path);
         window.Close();
     }

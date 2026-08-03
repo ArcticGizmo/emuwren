@@ -3,6 +3,7 @@ using Emuwren.Core.Emulator;
 using Emuwren.Core.Env;
 using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
+using Emuwren.Core.Sdk;
 
 namespace Emuwren.Core.Teardown;
 
@@ -39,7 +40,9 @@ public sealed class TeardownService(
     IFileProbe probe,
     Func<CliSearchContext> searchContext,
     TeardownPaths paths,
-    AdbServerGuard adbServer)
+    AdbServerGuard adbServer,
+    SdkCatalogCache sdkCache,
+    CliInfoCache cliInfoCache)
 {
     /// <summary>The phrase the user types to confirm. Deliberately not a yes/no.</summary>
     public const string ConfirmationPhrase = "TEARDOWN";
@@ -51,8 +54,12 @@ public sealed class TeardownService(
     /// </summary>
     static readonly TeardownAction[] Order =
     [
-        // First, always. adb runs out of platform-tools and an emulator holds its own disk images, so
-        // every delete below this line fails on locked files while the server is up.
+        // First: a live emulator holds its AVD's disk images (pstore.bin and the rest) and the SDK's own
+        // qemu binaries open, so it must be gone before either the AVDs or the SDK can be deleted. It needs
+        // no adb — it's a straight process terminate — so it runs even ahead of stopping the server.
+        TeardownAction.StopEmulators,
+        // Then the adb server. adb runs out of platform-tools, so every delete below this line fails on
+        // locked files while the server is up.
         TeardownAction.StopAdbServer,
         TeardownAction.DeleteAllAvds,
         TeardownAction.RemovePathEntry,
@@ -77,6 +84,7 @@ public sealed class TeardownService(
 
         return
         [
+            InspectStopEmulators(),
             InspectAdbServer(),
             InspectAvds(cancellationToken),
             InspectPathEntry(env),
@@ -134,11 +142,21 @@ public sealed class TeardownService(
             }
         }
 
+        // Teardown resets the machine, so the app's cached picture of it is now a lie: the SDK catalogue cache
+        // isn't keyed to the SDK existing, so the SDK page would keep listing packages as "installed" that
+        // this run just deleted, and the cached `android info` would still name a CLI that's gone. Drop both —
+        // they're convenience caches that rebuild on the next fetch — so the next page load reads reality.
+        // This is the same "don't leave a half-cleared state that lies to the next test" rule the deletes
+        // follow, applied to the app's own store rather than the machine's.
+        sdkCache.Clear();
+        cliInfoCache.Clear();
+
         return outcomes;
     }
 
     TeardownOutcome Run(TeardownAction action, Action<string> onOutput, CancellationToken token) => action switch
     {
+        TeardownAction.StopEmulators => StopEmulators(onOutput),
         TeardownAction.StopAdbServer => StopAdbServer(onOutput, token),
         TeardownAction.DeleteAllAvds => DeleteAllAvds(token),
         TeardownAction.RemovePathEntry => RemovePathEntry(),
@@ -215,6 +233,70 @@ public sealed class TeardownService(
     {
         var result = adbServer.Stop(onOutput, token);
         return new TeardownOutcome(TeardownAction.StopAdbServer, result.Stopped, result.Message);
+    }
+
+    // --- Running emulators ---
+
+    TeardownItem InspectStopEmulators()
+    {
+        const string title = "Stop running emulators";
+
+        var running = adbServer.RunningEmulators();
+        if (running.Count == 0)
+            return new TeardownItem(TeardownAction.StopEmulators, title, "None are running.", false);
+
+        var names = string.Join(", ", running.Select(p => p.Describe));
+        var one = running.Count == 1;
+        return new TeardownItem(TeardownAction.StopEmulators, title,
+            $"{names} {(one ? "is" : "are")} running from the SDK, holding the disk images open. " +
+            $"{(one ? "It" : "They")} will be stopped forcibly — any unsaved state in the running " +
+            $"device{(one ? "" : "s")} is lost — which is what frees the images so the devices and the SDK " +
+            "can be deleted.", true);
+    }
+
+    TeardownOutcome StopEmulators(Action<string> onOutput)
+    {
+        var result = adbServer.StopEmulators(onOutput);
+        return new TeardownOutcome(TeardownAction.StopEmulators, result.Stopped, result.Message);
+    }
+
+    /// <summary>A cap on how many files a single AVD contributes to the reverse lookup. AVDs hold a few dozen
+    /// files; this only guards against a pathological snapshot tree turning a read-only check into a crawl.</summary>
+    const int MaxFilesPerAvd = 256;
+
+    /// <summary>
+    /// The reverse lookup behind the "what's locking my devices?" list: every process holding a handle to a
+    /// file under any AVD's directory, whatever that process is. <b>Read-only</b> — it starts no adb server
+    /// and no emulator, it only asks the OS who already has these files open, so it's safe to call on every
+    /// visit to the page. Empty when nothing is locked, which is the normal case.
+    /// </summary>
+    public IReadOnlyList<RunningProcess> AvdFileHolders()
+    {
+        var files = avds.List()
+            .SelectMany(a => SafeFilesUnder(a.Directory))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return files.Length == 0 ? [] : adbServer.HoldersOfFiles(files);
+    }
+
+    /// <summary>
+    /// End one holding process by id — the manual "Kill" the user clicks against an entry in the locked-files
+    /// list. Deliberately per-process and user-driven: the reverse lookup can turn up the user's IDE or an
+    /// antivirus, and it is not this app's place to force-end those without a click. Only ever reachable from
+    /// that click; like everything here it must never be driven from a test against a real process.
+    /// </summary>
+    /// <returns>Whether the process is gone.</returns>
+    public bool KillHolder(int id) => adbServer.Terminate(id);
+
+    static IReadOnlyList<string> SafeFilesUnder(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory)) return [];
+            return Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                .Take(MaxFilesPerAvd).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>
@@ -560,7 +642,7 @@ public sealed class TeardownService(
                 if (Directory.Exists(avd.Directory)) DeleteDirectory(avd.Directory);
 
                 var pointer = avds.PointerPath(avd.Name);
-                if (File.Exists(pointer)) File.Delete(pointer);
+                if (File.Exists(pointer)) { ClearReadOnly(pointer); File.Delete(pointer); }
 
                 deleted.Add(avd.Name);
             }
@@ -610,6 +692,14 @@ public sealed class TeardownService(
     /// Recursive delete with a short retry. Emulator directories hold large images that an antivirus or
     /// indexer may briefly hold open, and failing the whole teardown over a transient lock is unhelpful.
     /// </summary>
+    /// <remarks>
+    /// The read-only sweep is not optional. A file carrying the read-only attribute makes
+    /// <see cref="Directory.Delete(string, bool)"/> throw <see cref="UnauthorizedAccessException"/> — "Access
+    /// to the path is denied" — <i>even when nothing has it open and you own it</i>, and no amount of retrying
+    /// clears it because it isn't a transient lock. Emulator data inherits read-only from the system-image
+    /// files it's seeded from, and the SDK's own system images are read-only wholesale. The symptom that sent
+    /// us here: a half-deleted AVD, everything gone except a read-only <c>pstore.bin</c>.
+    /// </remarks>
     static void DeleteDirectory(string path)
     {
         const int attempts = 5;
@@ -617,6 +707,7 @@ public sealed class TeardownService(
         {
             try
             {
+                ClearReadOnlyTree(path);
                 Directory.Delete(path, recursive: true);
                 return;
             }
@@ -627,8 +718,51 @@ public sealed class TeardownService(
         }
     }
 
+    /// <summary>
+    /// Drop the read-only attribute on a directory and everything under it, so a delete won't be refused on a
+    /// read-only file. Best-effort per entry — one unreadable entry shouldn't abort the sweep, and the delete
+    /// that follows still reports honestly if something is left behind.
+    /// </summary>
+    static void ClearReadOnlyTree(string path)
+    {
+        try
+        {
+            var dir = new DirectoryInfo(path);
+            if (!dir.Exists) return;
+
+            ClearReadOnly(dir);
+            foreach (var entry in dir.EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+                ClearReadOnly(entry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+        {
+            // A subdirectory vanished or couldn't be read mid-sweep. The delete's own retry still stands.
+        }
+    }
+
+    /// <summary>Clear the read-only attribute on a single file, before deleting it directly.</summary>
+    static void ClearReadOnly(string path)
+    {
+        var info = new FileInfo(path);
+        if (info.Exists) ClearReadOnly(info);
+    }
+
+    static void ClearReadOnly(FileSystemInfo entry)
+    {
+        try
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReadOnly))
+                entry.Attributes &= ~FileAttributes.ReadOnly;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Can't reach this one — leave it; the delete will surface it if it's genuinely in the way.
+        }
+    }
+
     static string Label(TeardownAction action) => action switch
     {
+        TeardownAction.StopEmulators => "Stop running emulators",
         TeardownAction.StopAdbServer => "Stop the adb server",
         TeardownAction.DeleteAllAvds => "Delete every virtual device",
         TeardownAction.RemovePathEntry => "Remove platform-tools from PATH",

@@ -38,8 +38,9 @@ public sealed class AppServices
     public IProcessInspector Processes { get; }
 
     /// <summary>
-    /// Checks and stops the adb server. Its status comes from the process list, never from running adb —
-    /// asking adb would start the server, which is the failure this exists to prevent.
+    /// Checks and stops the SDK processes that lock files — the adb server and any running emulator. Their
+    /// status comes from the process list, never from running adb or the emulator, because asking would start
+    /// the very thing this exists to detect.
     /// </summary>
     public AdbServerGuard AdbServer { get; }
 
@@ -75,8 +76,9 @@ public sealed class AppServices
 
         var locator = new AndroidCliLocator(Files);
         var cliRunner = new AndroidCliRunner(Runner, locator, Settings, SearchContext);
+        var cliInfoCache = new CliInfoCache(Paths);
         Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext),
-            new CliInfoCache(Paths));
+            cliInfoCache);
         Environment = new EnvironmentService(EnvironmentEditor, Files);
         // Discovery searches the freshly-read user PATH first (same reasoning as the CLI locator), then the
         // usual JDK install locations from the environment.
@@ -106,7 +108,7 @@ public sealed class AppServices
         // test can be pointed at a real home directory.
         Teardown = new TeardownService(
             EnvironmentEditor, Environment, Cli, locator, avdStore, Adb, Runner, Files, SearchContext,
-            teardownPaths ?? TeardownPaths.ForThisMachine(), AdbServer);
+            teardownPaths ?? TeardownPaths.ForThisMachine(), AdbServer, SdkCache, cliInfoCache);
     }
 
     /// <summary>
