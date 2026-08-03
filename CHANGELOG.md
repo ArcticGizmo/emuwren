@@ -9,6 +9,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.4] - 2026-08-03
+
+### Added
+
+- **Empty Emulators page offers a centred "New device…" button** instead of a bare "pick a device" hint.
+
+### Changed
+
+- **Installing the CLI warms it up before finishing** — a "Prepare the CLI for first use" step runs the
+  bundled-runtime download inside the progress window, so Home no longer hangs on "not installed" afterwards.
+- **The starter-image picker shows a spinner while fetching**, not a greyed-out dropdown; the API list
+  appears once there's something to pick.
+
+---
+
 ## [v0.1.3] - 2026-08-03
 
 ### Changed

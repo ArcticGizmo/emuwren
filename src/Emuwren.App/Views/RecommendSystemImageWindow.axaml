@@ -17,17 +17,24 @@
         <TextBlock Classes="help" TextWrapping="Wrap"
                    Text="Pick an API level. Emuwren installs a Google APIs x86_64 system image, its platform, and the newest build-tools — enough to create an emulator and build against it. You can add anything else later from the SDK page." />
 
-        <!-- API level -->
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" VerticalAlignment="Center">
+        <!-- While the catalogue is being fetched: a spinner, not a frozen dropdown. -->
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
+                    IsVisible="{Binding ShowImageLoading}">
+            <Ellipse Classes="spinner" Width="16" Height="16" StrokeThickness="2"
+                     Stroke="{StaticResource AccentBrush}" StrokeDashArray="3,2"
+                     VerticalAlignment="Center" />
+            <TextBlock Classes="help" Text="Reading the package list…" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- API level — shown once there's something to pick. -->
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" VerticalAlignment="Center"
+              IsVisible="{Binding HasApiChoices}">
             <TextBlock Grid.Column="0" Text="API level" Classes="field" FontWeight="SemiBold"
                        VerticalAlignment="Center" />
             <ComboBox Grid.Column="1" ItemsSource="{Binding ApiChoices}"
                       SelectedItem="{Binding SelectedApi}"
-                      HorizontalAlignment="Stretch"
-                      IsEnabled="{Binding !IsLoadingImages}" />
+                      HorizontalAlignment="Stretch" />
         </Grid>
-
-        <TextBlock Classes="help" Text="Reading the package list…" IsVisible="{Binding IsLoadingImages}" />
 
         <!-- What will be installed -->
         <Border Classes="panel" IsVisible="{Binding PackagesToInstall.Count}">

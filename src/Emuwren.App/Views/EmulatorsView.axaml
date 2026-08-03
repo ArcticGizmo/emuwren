@@ -115,9 +115,19 @@
             <!-- Overview: read-only device info + lifecycle / maintenance / debug controls. -->
             <Border Grid.Column="1" Classes="panel" Padding="0">
                 <Panel>
+                    <!-- There are devices, just none picked yet: a quiet hint at the top. -->
                     <TextBlock Classes="help" Margin="18" VerticalAlignment="Top"
-                               IsVisible="{Binding !HasSelection}"
+                               IsVisible="{Binding ShowSelectPrompt}"
                                Text="Select a virtual device, or create one with “New device…”." />
+
+                    <!-- No devices at all: an empty state centred on the panel, whose one action makes one. -->
+                    <StackPanel IsVisible="{Binding !HasAvds}" Spacing="14"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Classes="help" HorizontalAlignment="Center"
+                                   Text="No virtual devices yet." />
+                        <Button Classes="primary" Content="New device…" HorizontalAlignment="Center"
+                                Command="{Binding BeginCreateCommand}" IsEnabled="{Binding !IsBusy}" />
+                    </StackPanel>
 
                     <Grid IsVisible="{Binding HasSelection}" RowDefinitions="Auto,*" Margin="20,18">
 

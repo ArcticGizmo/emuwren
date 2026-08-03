@@ -121,7 +121,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
     /// <summary>True while the catalogue is being read for the picker.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanConfirmImage))]
+    [NotifyPropertyChangedFor(nameof(CanConfirmImage), nameof(ShowImageLoading))]
     private bool _isLoadingImages;
 
     /// <summary>A status/error line shown inside the picker.</summary>
@@ -129,6 +129,13 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
     /// <summary>The API levels a starter image can be installed for, newest first.</summary>
     public ObservableCollection<string> ApiChoices { get; } = [];
+
+    /// <summary>True once there's at least one API level to choose — the dropdown appears only then.</summary>
+    public bool HasApiChoices => ApiChoices.Count > 0;
+
+    /// <summary>Show the spinner while fetching and there's nothing to choose from yet. Once options land
+    /// (from the cache or the live fetch), the dropdown replaces it, even if a refresh is still running.</summary>
+    public bool ShowImageLoading => IsLoadingImages && !HasApiChoices;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanConfirmImage))]
@@ -230,10 +237,15 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
     // --- Install / update the CLI ---
 
+    /// <summary>Step id for the first-run warm-up the VM runs after a successful install (see below).</summary>
+    const string PrepareCliStep = "install:prepare";
+
     async Task InstallCliAsync(SetupStepViewModel row)
     {
         var modal = new OperationProgressViewModel("Installing the Android CLI");
-        modal.Load(AndroidCliInstaller.Plan());
+        // Append a first-run warm-up to the installer's own checklist — see the step below for why.
+        modal.Load([.. AndroidCliInstaller.Plan(),
+            new OperationStep(PrepareCliStep, "Prepare the CLI for first use")]);
         OperationStarted?.Invoke(modal);
 
         row.IsBusy = true;
@@ -242,11 +254,18 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
             var progress = new Progress<OperationStepProgress>(modal.Apply);
             var outcome = await AppServices.RunAsync(() => _services.Cli.Installer.Install(progress));
 
-            modal.Finish(outcome.Message,
-                outcome.Succeeded ? OperationStepState.Done : OperationStepState.Error);
-
             if (outcome.Succeeded)
             {
+                // The first time anything runs the freshly-installed CLI, it downloads its bundled runtime
+                // (a JRE plus a ~50 MB jar) — slow, and it happens whatever touches the CLI first. Trigger it
+                // here, inside the modal where waiting is expected, and cache the result: otherwise it lands
+                // on the Home refresh below, which then hangs for a long time showing the old "not installed"
+                // state. `ReadInfo` runs `android info` and caches it, so that refresh is instant instead.
+                modal.Apply(new OperationStepProgress(PrepareCliStep, OperationStepState.Running));
+                await AppServices.RunAsync(() => _services.Cli.ReadInfo());
+                modal.Apply(new OperationStepProgress(PrepareCliStep, OperationStepState.Done));
+
+                modal.Finish(outcome.Message, OperationStepState.Done);
                 // Discovery re-reads the stored PATH on every attempt, so the newly-installed CLI is
                 // found straight away even though this process's own PATH is stale.
                 Note(outcome.Message);
@@ -254,6 +273,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
             }
             else
             {
+                modal.Finish(outcome.Message, OperationStepState.Error);
                 Fail(outcome.Message);
             }
         }
@@ -332,6 +352,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         PackagesToInstall.Clear();
         SelectedApi = null;
         _imageCatalog = null;
+        NotifyApiChoicesChanged();
         // The picker lives in its own modal dialog, raised by the shell.
         RecommendSystemImageRequested?.Invoke();
         _ = LoadImageChoicesAsync();
@@ -384,6 +405,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
         ApiChoices.Clear();
         foreach (var level in levels) ApiChoices.Add(level);
+        NotifyApiChoicesChanged();
 
         if (levels.Count == 0)
         {
@@ -394,6 +416,13 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
         // Keep the user's pick across the cached→live swap, else default to the newest.
         SelectedApi = previous is { } p && ApiChoices.Contains(p) ? p : levels[0];
+    }
+
+    /// <summary>ApiChoices is an ObservableCollection, so the computed flags over it need a manual nudge.</summary>
+    void NotifyApiChoicesChanged()
+    {
+        OnPropertyChanged(nameof(HasApiChoices));
+        OnPropertyChanged(nameof(ShowImageLoading));
     }
 
     partial void OnSelectedApiChanged(string? value)

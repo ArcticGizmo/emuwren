@@ -10,7 +10,7 @@
     <Product>Emuwren</Product>
     <Company>Emuwren</Company>
     <Description>Manage the Android CLI, its SDK packages, and your emulators.</Description>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\emuwren.ico</ApplicationIcon>

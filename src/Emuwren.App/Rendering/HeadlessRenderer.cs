@@ -283,7 +283,17 @@ internal static class HeadlessRenderer
         var home = new MainWindowViewModel(services).Pages.OfType<HomeViewModel>().First();
         PumpUntil(() => !home.IsRefreshing, timeoutMs: 5_000);
 
+        // The fetching state: a spinner while the catalogue loads, before any option exists.
         home.IsChoosingImage = true;
+        home.IsLoadingImages = true;
+        var loading = new RecommendSystemImageWindow { DataContext = home };
+        loading.Show();
+        Dispatcher.UIThread.RunJobs();
+        loading.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "recommend_system_image_loading.png"));
+        loading.Close();
+
+        // The loaded state: options fetched, a choice made, the packages it would install previewed.
+        home.IsLoadingImages = false;
         home.ApiChoices.Add("37.0");
         home.ApiChoices.Add("36");
         home.SelectedApi = "36";

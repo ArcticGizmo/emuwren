@@ -54,6 +54,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection))]
+    [NotifyPropertyChangedFor(nameof(ShowSelectPrompt))]
     [NotifyPropertyChangedFor(nameof(CanEditHardware))]
     [NotifyPropertyChangedFor(nameof(RamDisplay))]
     [NotifyPropertyChangedFor(nameof(HeapDisplay))]
@@ -65,6 +66,14 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     private AvdViewModel? _selected;
 
     public bool HasSelection => Selected is not null;
+
+    /// <summary>True when there are no AVDs at all — the overview shows an empty-state "New device" button
+    /// instead of the "pick a device" hint.</summary>
+    public bool HasAvds => Avds.Count > 0;
+
+    /// <summary>Show the "pick a device" hint only when there are devices to pick but none is selected —
+    /// with no devices at all, the empty state takes over instead.</summary>
+    public bool ShowSelectPrompt => HasAvds && !HasSelection;
 
     /// <summary>Edit mode: the full-content settings editor replaces the list + overview.</summary>
     [ObservableProperty] private bool _isEditing;
@@ -350,6 +359,8 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
 
             Avds.Clear();
             foreach (var status in statuses) Avds.Add(new AvdViewModel(status));
+            OnPropertyChanged(nameof(HasAvds));
+            OnPropertyChanged(nameof(ShowSelectPrompt));
 
             Strays.Clear();
             foreach (var stray in strays)
