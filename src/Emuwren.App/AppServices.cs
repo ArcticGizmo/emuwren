@@ -6,6 +6,7 @@ using Emuwren.Core.Java;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Sdk;
 using Emuwren.Core.Settings;
+using Emuwren.Core.Setup;
 using Emuwren.Core.Store;
 using Emuwren.Core.Teardown;
 
@@ -28,6 +29,14 @@ public sealed class AppServices
     public EnvironmentService Environment { get; }
     public JavaService Java { get; }
     public DoctorService Doctor { get; }
+
+    /// <summary>Builds the Home page's guided setup flow — the doctor checks plus the two disk-state
+    /// questions (are platform-tools + emulator installed, how many system images are there).</summary>
+    public SetupService Setup { get; }
+
+    /// <summary>Installed system images, read straight off disk — used by the setup flow and the AVD form.</summary>
+    public SystemImageStore SystemImages { get; }
+
     public SdkService Sdk { get; }
 
     /// <summary>Last package listing on disk, so the SDK page opens with something on it.</summary>
@@ -89,6 +98,12 @@ public sealed class AppServices
         // The SDK's own binaries, found under the user's SDK root — the emulator half of the app needs
         // adb and emulator.exe for everything the Android CLI doesn't expose.
         Tools = new SdkTools(Environment, Files, () => Settings.Get().SdkPathOverride);
+        // Reads the installed system images off disk under the same root the tools resolve — no network,
+        // no adb. Feeds both the AVD form and the Home setup flow's "do you need an image?" step.
+        SystemImages = new SystemImageStore(() => Tools.SdkRoot);
+        // Detection falls back to the CLI's own SDK path when ANDROID_HOME isn't set yet, so it needs the
+        // file probe rather than the ANDROID_HOME-bound SystemImageStore. See SetupService.
+        Setup = new SetupService(Doctor, Tools, Files);
         Processes = processes ?? new ProcessInspector();
         // The guard reads the process list rather than asking adb, so checking whether the server is up can
         // never be the thing that starts it.
@@ -128,6 +143,15 @@ public sealed class AppServices
         // Entries can hold %VARS%; expand so they're usable as directories to probe.
         return CliSearchContext.SplitPath(System.Environment.ExpandEnvironmentVariables(raw));
     }
+
+    /// <summary>
+    /// Whether <c>platform-tools</c> and the <c>emulator</c> are installed under the <c>ANDROID_HOME</c> /
+    /// override root — the cheap, synchronous estimate the shell seeds the nav gate with. It can under-report
+    /// (it doesn't see packages under the CLI's own SDK before <c>ANDROID_HOME</c> is set); the authoritative
+    /// answer, with that fallback, comes from <see cref="SetupService"/> via the Home page. Cheap disk probes
+    /// (see <see cref="SdkTools"/>), so it's safe to re-check on the UI thread whenever state changes.
+    /// </summary>
+    public bool PlatformToolsAndEmulatorInstalled => Tools.HasAdb && Tools.HasEmulator;
 
     /// <summary>
     /// Raised after any mutation that other surfaces care about — an SDK package installed, an

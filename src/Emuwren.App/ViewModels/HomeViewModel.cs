@@ -5,22 +5,23 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Emuwren.Core.Cli;
-using Emuwren.Core.Doctor;
 using Emuwren.Core.Env;
 using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
+using Emuwren.Core.Sdk;
+using Emuwren.Core.Setup;
 
 namespace Emuwren.App.ViewModels;
 
 /// <summary>
-/// The front door: a status dashboard over the machine's Android setup — is the CLI installed, is
-/// <c>ANDROID_HOME</c> set and pointing at a real SDK, is <c>platform-tools</c> on the user <c>PATH</c>,
-/// is adb there — each with the fix beside it.
+/// The front door, as a guided setup flow: a numbered list of steps — Java, install the CLI, install
+/// platform-tools + emulator, add a system image, set <c>ANDROID_HOME</c>, put platform-tools on the
+/// <c>PATH</c> — each knowing whether it's done, is the next thing to do, or is still blocked by an earlier
+/// one. The steps are built by <see cref="SetupService"/> from the same doctor checks the old flat dashboard
+/// used, folded beneath the step that owns them so nothing is lost.
 ///
-/// Both environment fixes are confirmed before they're applied. Setting <c>ANDROID_HOME</c> shows the path
-/// it's about to write (pre-filled from what the CLI itself reports), and a <c>PATH</c> change shows the
-/// before and after in full. Editing somebody's environment behind a single unlabelled button is not on,
-/// even when the edit is safe and reversible.
+/// Both environment edits are still confirmed before they're applied (the ANDROID_HOME editor and the PATH
+/// before/after), and the two install actions run through the shared progress checklist.
 /// </summary>
 public partial class HomeViewModel : PageViewModel, IOperationHost
 {
@@ -37,17 +38,28 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
     /// <summary>Raised when the PATH-change confirmation should open as its own modal dialog.</summary>
     public event Action? ConfirmPathChangeRequested;
 
+    /// <summary>Raised when the "choose a system image" picker should open as its own modal dialog.</summary>
+    public event Action? RecommendSystemImageRequested;
+
+    /// <summary>
+    /// Raised after every refresh with whether platform-tools + emulator are installed — the shell reveals
+    /// the SDK manager in the nav from this. It carries the authoritative answer (which falls back to the
+    /// CLI's own SDK path when ANDROID_HOME isn't set), rather than the shell's own cheap estimate.
+    /// </summary>
+    public event Action<bool>? EssentialsInstalledChanged;
+
     /// <summary>
     /// Opens a folder picker, supplied by the view (the VM has no business knowing about windows).
     /// Returns the chosen path, or null if cancelled.
     /// </summary>
     public Func<Task<string?>>? PickFolder { get; set; }
 
-    public ObservableCollection<DoctorCheckViewModel> Checks { get; } = [];
+    /// <summary>The guided steps, in order, with the hidden ones already dropped and numbers assigned.</summary>
+    public ObservableCollection<SetupStepViewModel> Steps { get; } = [];
 
     [ObservableProperty] private bool _isRefreshing;
 
-    /// <summary>The last thing an action did, shown under the checks. Cleared on refresh.</summary>
+    /// <summary>The last thing an action did, shown under the steps. Cleared on refresh.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMessage))]
     private string _message = "";
@@ -56,7 +68,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
 
     public bool HasMessage => Message.Length > 0;
 
-    /// <summary>Summary line above the checks, e.g. "Everything's set up".</summary>
+    /// <summary>Summary line above the steps, e.g. "Everything's set up".</summary>
     [ObservableProperty] private string _summary = "Checking…";
 
     // --- ANDROID_HOME editor ---
@@ -89,21 +101,59 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
     [ObservableProperty] private string _pathAfter = "";
     [ObservableProperty] private string _pathChangeHeading = "";
 
+    /// <summary>The before/after PATH as an aligned, line-by-line diff — one row per entry, the added (or
+    /// removed) line standing alone on its side. Rebuilt whenever <see cref="PathAfter"/> is set.</summary>
+    public ObservableCollection<PathDiffRow> PathDiffRows { get; } = [];
+
+    partial void OnPathAfterChanged(string value)
+    {
+        PathDiffRows.Clear();
+        foreach (var row in PathDiff.Between(PathBefore, PathAfter))
+            PathDiffRows.Add(row);
+    }
+
     PathChange? _pendingPathChange;
+
+    // --- System-image picker (step 4) ---
+
+    /// <summary>True while the "choose a system image" modal is open.</summary>
+    [ObservableProperty] private bool _isChoosingImage;
+
+    /// <summary>True while the catalogue is being read for the picker.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirmImage))]
+    private bool _isLoadingImages;
+
+    /// <summary>A status/error line shown inside the picker.</summary>
+    [ObservableProperty] private string _imageChoiceMessage = "";
+
+    /// <summary>The API levels a starter image can be installed for, newest first.</summary>
+    public ObservableCollection<string> ApiChoices { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirmImage))]
+    private string? _selectedApi;
+
+    /// <summary>The packages the current choice would install, for the "will install:" preview.</summary>
+    public ObservableCollection<string> PackagesToInstall { get; } = [];
+
+    public bool CanConfirmImage => !IsLoadingImages && PackagesToInstall.Count > 0;
+
+    SdkCatalog? _imageCatalog;
 
     public HomeViewModel(AppServices services, Navigator nav)
     {
         _services = services;
         _nav = nav;
 
-        // Any state change elsewhere (an SDK install adding platform-tools) invalidates these checks.
+        // Any state change elsewhere (an SDK install adding platform-tools) invalidates the flow.
         _services.StateChanged += () => _ = RefreshAsync();
         _ = RefreshAsync();
     }
 
     protected override void OnActivated() => _ = RefreshAsync();
 
-    /// <summary>Re-run every check off the UI thread.</summary>
+    /// <summary>Rebuild the guided flow off the UI thread.</summary>
     [RelayCommand]
     private async Task RefreshAsync()
     {
@@ -111,23 +161,30 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         IsRefreshing = true;
         try
         {
-            var report = await AppServices.RunAsync(() => _services.Doctor.Run());
+            var plan = await AppServices.RunAsync(() => _services.Setup.Run());
 
-            Checks.Clear();
-            foreach (var check in report.Checks)
-                Checks.Add(new DoctorCheckViewModel(check));
+            Steps.Clear();
+            var number = 0;
+            foreach (var step in plan.Visible)
+                Steps.Add(new SetupStepViewModel(step, ++number, step.Id == plan.CurrentStepId));
 
-            NavCount = report.ProblemCount;
-            Summary = report.AllClear
-                ? "Everything's set up."
-                : $"{report.ProblemCount} thing{(report.ProblemCount == 1 ? "" : "s")} need attention.";
+            NavCount = plan.OutstandingCount;
+            Summary = plan.AllClear
+                ? "You're all set up — every step is done."
+                : plan.OutstandingCount == 1
+                    ? "One step left to finish setting up."
+                    : $"{plan.OutstandingCount} steps left to finish setting up.";
 
-            AndroidHomeInput = report.Environment.AndroidHome
-                ?? report.SuggestedAndroidHome
-                ?? "";
+            // Pre-fill the ANDROID_HOME editor from the effective value or the CLI's own SDK path.
+            var report = plan.Report;
+            AndroidHomeInput = report.Environment.AndroidHome ?? report.SuggestedAndroidHome ?? "";
             AndroidHomeHint = report.Environment.AndroidHome is null && report.SuggestedAndroidHome is { Length: > 0 }
                 ? "Pre-filled with the SDK path the Android CLI is already using."
                 : "";
+
+            // Tell the shell whether the SDK manager belongs in the nav — the authoritative answer, which
+            // sees packages installed under the CLI's SDK even before ANDROID_HOME is set.
+            EssentialsInstalledChanged?.Invoke(plan.EssentialsInstalled);
         }
         catch (Exception ex)
         {
@@ -139,32 +196,41 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         }
     }
 
-    /// <summary>Run a row's offered fix.</summary>
+    /// <summary>Run a step's offered action.</summary>
     [RelayCommand]
-    private async Task FixAsync(DoctorCheckViewModel? row)
+    private async Task ActAsync(SetupStepViewModel? row)
     {
-        if (row is null || !row.CanFix) return;
+        if (row is null || !row.CanAct) return;
 
-        switch (row.Fix)
+        switch (row.Step.Action)
         {
-            case CheckFix.InstallCli:
+            case SetupAction.InstallCli:
                 await InstallCliAsync(row);
                 break;
-            case CheckFix.UpdateCli:
+            case SetupAction.UpdateCli:
                 await UpdateCliAsync(row);
                 break;
-            case CheckFix.SetAndroidHome:
+            case SetupAction.InstallPlatformTools:
+                await InstallPlatformToolsAsync(row);
+                break;
+            case SetupAction.RecommendSystemImage:
+                BeginChooseImage();
+                break;
+            case SetupAction.SetAndroidHome:
                 BeginEditAndroidHome();
                 break;
-            case CheckFix.AddPlatformToolsToPath:
-                BeginPathChange(add: !row.FixIsUndo);
+            case SetupAction.AddPlatformToolsToPath:
+                BeginPathChange(add: true);
+                break;
+            case SetupAction.RemovePlatformToolsFromPath:
+                BeginPathChange(add: false);
                 break;
         }
     }
 
     // --- Install / update the CLI ---
 
-    async Task InstallCliAsync(DoctorCheckViewModel row)
+    async Task InstallCliAsync(SetupStepViewModel row)
     {
         var modal = new OperationProgressViewModel("Installing the Android CLI");
         modal.Load(AndroidCliInstaller.Plan());
@@ -203,7 +269,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         }
     }
 
-    async Task UpdateCliAsync(DoctorCheckViewModel row)
+    async Task UpdateCliAsync(SetupStepViewModel row)
     {
         row.IsBusy = true;
         try
@@ -221,6 +287,163 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         }
     }
 
+    // --- Install platform-tools + emulator (step 3) ---
+
+    /// <summary>The two packages nothing else works without — see <see cref="SdkPackage.EssentialPaths"/>.</summary>
+    static readonly string[] EssentialPackages = ["platform-tools", "emulator"];
+
+    async Task InstallPlatformToolsAsync(SetupStepViewModel row)
+    {
+        var modal = new OperationProgressViewModel("Installing platform-tools and the emulator");
+        modal.Load(SdkService.PlanInstall(EssentialPackages));
+        OperationStarted?.Invoke(modal);
+
+        row.IsBusy = true;
+        try
+        {
+            var progress = new Progress<OperationStepProgress>(modal.Apply);
+            var result = await AppServices.RunAsync(() => _services.Sdk.Install(EssentialPackages, progress));
+
+            modal.Finish(result.Message, result.Succeeded ? OperationStepState.Done : OperationStepState.Error);
+            if (result.Succeeded) Note(result.Message); else Fail(result.Message);
+        }
+        catch (Exception ex)
+        {
+            modal.Finish($"Couldn't install them: {ex.Message}", OperationStepState.Error);
+            Fail($"Couldn't install platform-tools and the emulator: {ex.Message}");
+        }
+        finally
+        {
+            row.IsBusy = false;
+            // Unblocks the SDK nav tab and the later steps.
+            await RefreshAsync();
+            _services.NotifyStateChanged();
+        }
+    }
+
+    // --- Choose a starter system image (step 4) ---
+
+    void BeginChooseImage()
+    {
+        Message = "";
+        IsChoosingImage = true;
+        ImageChoiceMessage = "";
+        ApiChoices.Clear();
+        PackagesToInstall.Clear();
+        SelectedApi = null;
+        _imageCatalog = null;
+        // The picker lives in its own modal dialog, raised by the shell.
+        RecommendSystemImageRequested?.Invoke();
+        _ = LoadImageChoicesAsync();
+    }
+
+    /// <summary>
+    /// Read the catalogue for the picker: the cached copy first so a choice appears instantly, then a live
+    /// listing behind it. The same fetch <see cref="SdkViewModel"/> does — kept out of the page load so
+    /// opening Home never touches the network.
+    /// </summary>
+    async Task LoadImageChoicesAsync()
+    {
+        IsLoadingImages = true;
+        ImageChoiceMessage = "";
+
+        var settings = _services.Settings.Get();
+        try
+        {
+            var cached = await AppServices.RunAsync(
+                () => _services.SdkCache.Read(settings.Channel, settings.SdkPathOverride));
+            if (cached is not null && _imageCatalog is null) ShowImageCatalog(cached.Catalog);
+
+            var live = await AppServices.RunAsync(() =>
+            {
+                var fresh = _services.Sdk.List();
+                _services.SdkCache.Write(fresh, settings.Channel, settings.SdkPathOverride, DateTimeOffset.Now);
+                return fresh;
+            });
+            ShowImageCatalog(live);
+        }
+        catch (Exception ex)
+        {
+            if (_imageCatalog is null)
+                ImageChoiceMessage = ex is AndroidCliMissingException
+                    ? "The Android CLI isn't installed yet — go back and install it first."
+                    : $"Couldn't read the package list: {ex.Message}";
+        }
+        finally
+        {
+            IsLoadingImages = false;
+        }
+    }
+
+    void ShowImageCatalog(SdkCatalog catalog)
+    {
+        _imageCatalog = catalog;
+
+        var previous = SelectedApi;
+        var levels = RecommendedImage.AvailableApiLevels(catalog);
+
+        ApiChoices.Clear();
+        foreach (var level in levels) ApiChoices.Add(level);
+
+        if (levels.Count == 0)
+        {
+            ImageChoiceMessage = "The catalogue has no Google APIs x86_64 images to offer.";
+            SelectedApi = null;
+            return;
+        }
+
+        // Keep the user's pick across the cached→live swap, else default to the newest.
+        SelectedApi = previous is { } p && ApiChoices.Contains(p) ? p : levels[0];
+    }
+
+    partial void OnSelectedApiChanged(string? value)
+    {
+        PackagesToInstall.Clear();
+        if (_imageCatalog is not { } catalog || value is not { Length: > 0 }) return;
+
+        foreach (var path in RecommendedImage.PackagesFor(catalog, value).All)
+            PackagesToInstall.Add(path);
+
+        OnPropertyChanged(nameof(CanConfirmImage));
+    }
+
+    [RelayCommand]
+    private void CancelChooseImage() => IsChoosingImage = false;
+
+    [RelayCommand]
+    private async Task ConfirmChooseImageAsync()
+    {
+        if (!CanConfirmImage) return;
+
+        // Snapshot before the modal closes and the collection is cleared on the next open.
+        var packages = PackagesToInstall.ToArray();
+        var api = SelectedApi;
+        IsChoosingImage = false;
+
+        var modal = new OperationProgressViewModel($"Installing a starter SDK for API {api}");
+        modal.Load(SdkService.PlanInstall(packages));
+        OperationStarted?.Invoke(modal);
+
+        try
+        {
+            var progress = new Progress<OperationStepProgress>(modal.Apply);
+            var result = await AppServices.RunAsync(() => _services.Sdk.Install(packages, progress));
+
+            modal.Finish(result.Message, result.Succeeded ? OperationStepState.Done : OperationStepState.Error);
+            if (result.Succeeded) Note(result.Message); else Fail(result.Message);
+        }
+        catch (Exception ex)
+        {
+            modal.Finish($"Couldn't install the starter SDK: {ex.Message}", OperationStepState.Error);
+            Fail(ex.Message);
+        }
+        finally
+        {
+            await RefreshAsync();
+            _services.NotifyStateChanged();
+        }
+    }
+
     // --- ANDROID_HOME ---
 
     void BeginEditAndroidHome()
@@ -229,7 +452,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         IsConfirmingPathChange = false;
         IsEditingAndroidHome = true;
         // The editor lives in its own modal dialog now, so a machine-environment edit is front-and-centre
-        // rather than unfolding below the checks where it's easy to miss. The shell shows the window.
+        // rather than unfolding below the steps where it's easy to miss. The shell shows the window.
         EditAndroidHomeRequested?.Invoke();
     }
 
@@ -331,7 +554,7 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
                 : "Remove platform-tools from your user PATH?";
             IsConfirmingPathChange = true;
             // Shown as its own modal dialog, same as the ANDROID_HOME editor — a PATH edit shouldn't unfold
-            // below the checks where it's easy to miss. The shell shows the window.
+            // below the steps where it's easy to miss. The shell shows the window.
             ConfirmPathChangeRequested?.Invoke();
         }
         catch (Exception ex)

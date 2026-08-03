@@ -18,6 +18,7 @@ public partial class MainWindow : Window
                 vm.CreateAvdRequested += ShowCreateAvd;
                 vm.SetAndroidHomeRequested += ShowSetAndroidHome;
                 vm.ConfirmPathChangeRequested += ShowConfirmPathChange;
+                vm.RecommendSystemImageRequested += ShowRecommendSystemImage;
                 vm.DebugRequested += ShowDebug;
             }
         };
@@ -40,6 +41,11 @@ public partial class MainWindow : Window
     // gets the same modal treatment rather than unfolding below the checks.
     async void ShowConfirmPathChange(HomeViewModel home)
         => await new ConfirmPathChangeWindow { DataContext = home }.ShowDialog(this);
+
+    // The system-image picker is a focused, one-off choice — a modal keeps it in front of the user, and
+    // blocking the shell while it's up keeps the steps from shifting underneath it.
+    async void ShowRecommendSystemImage(HomeViewModel home)
+        => await new RecommendSystemImageWindow { DataContext = home }.ShowDialog(this);
 
     // The debug view is non-blocking on purpose: it streams one device's log while the main window stays
     // usable for starting others.

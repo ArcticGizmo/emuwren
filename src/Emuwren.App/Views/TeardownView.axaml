@@ -39,7 +39,7 @@
                                 <DataTemplate x:DataType="vm:TeardownItemViewModel">
                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,7">
                                         <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}"
-                                                  IsEnabled="{Binding CanSelect}" VerticalAlignment="Top" />
+                                                  IsEnabled="{Binding CanToggle}" VerticalAlignment="Top" />
                                         <StackPanel Grid.Column="1" Spacing="2">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Text="{Binding Title}" Classes="field"
@@ -50,6 +50,14 @@
                                                         VerticalAlignment="Center">
                                                     <TextBlock Text="cannot be undone" FontSize="10"
                                                                Foreground="{StaticResource DangerBrush}" />
+                                                </Border>
+                                                <!-- Force-ticked as a prerequisite of another selected action
+                                                     (a delete needs adb stopped first), so it's held on. -->
+                                                <Border IsVisible="{Binding IsLocked}"
+                                                        Background="#2660A5FA" CornerRadius="8" Padding="7,1"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="required first" FontSize="10"
+                                                               Foreground="{StaticResource AccentBrush}" />
                                                 </Border>
                                             </StackPanel>
                                             <TextBlock Text="{Binding Detail}" Classes="help" />

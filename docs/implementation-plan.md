@@ -222,17 +222,34 @@ Every one of these is behind an interface so the whole emulator surface is testa
 Left nav, mirroring sprig's shell (chromeless nav buttons, active-state border, count badges):
 
 ```
-Home                     status dashboard + one-click fixes
-── Manage ──
+Home                     guided setup flow
+── Manage ──                 (hidden until platform-tools + emulator are installed)
 SDK                      package manager
 ── Run ──
 Emulators                AVD list + detail
                          (bottom) Settings, About
 ```
 
-**Home** is the doctor: is the CLI installed and on `PATH`, what version, is `ANDROID_HOME` set and does
-it point at a real SDK, is `platform-tools` on `PATH`, is `adb` reachable. Each failing check renders its
-own fix button, so the four setup requirements are all satisfied from one screen.
+**Home** is a guided, dependency-ordered setup flow (`Emuwren.Core/Setup/`, `SetupService` →
+`SetupPlanBuilder` → `SetupPlan`), built on top of the same doctor checks: a numbered list of steps — Java,
+install the CLI, install `platform-tools` + `emulator`, add a starter system image, set `ANDROID_HOME`, put
+`platform-tools` on the `PATH` — each knowing whether it's Done, is the next thing to do, is Blocked by an
+earlier step, or is Hidden (the system-image step vanishes once one is installed). Every doctor check the
+flat dashboard used to show is folded beneath the step that owns it, so nothing is lost.
+
+Two things this shape forces:
+
+- **The SDK manager is hidden from the nav until `platform-tools` and the `emulator` are installed.** The
+  full 600-package catalogue is noise before then, and Home installs the two essentials for you. The nav
+  rebuilds live off the setup flow (`MainWindowViewModel.RebuildNav`), so it appears the moment they land.
+- **Step detection falls back to the CLI's own SDK path.** The flow installs packages (steps 3–4) *before*
+  it asks the user to set `ANDROID_HOME` (step 5), so detection can't require `ANDROID_HOME` — that would be
+  circular. When `ANDROID_HOME` isn't set, `SetupService` probes the SDK path the CLI itself reports
+  (`DoctorReport.SuggestedAndroidHome`), which is where the CLI puts what it installs.
+
+The starter system image (step 4) is chosen in a small modal: the user picks an API level and Emuwren
+installs the `google_apis`/`x86_64` image, its platform and the newest build-tools (`RecommendedImage`,
+resolved from the catalogue).
 
 Shared with sprig: `ViewLocator`, `PageViewModel`, `Navigator`, `OperationProgressViewModel` /
 `OperationStepViewModel` (the streaming checklist — reused verbatim for SDK installs, which are long and

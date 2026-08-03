@@ -1,13 +1,48 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        xmlns:controls="clr-namespace:Emuwren.App.Controls"
+        xmlns:env="clr-namespace:Emuwren.Core.Env;assembly=Emuwren.Core"
         x:Class="Emuwren.App.Views.ConfirmPathChangeWindow"
         x:DataType="vm:HomeViewModel"
-        Width="600" MinHeight="240" SizeToContent="Height" MaxHeight="720"
+        Width="840" MinHeight="280" SizeToContent="Height" MaxHeight="760"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource FormBgBrush}"
         Title="Emuwren — Confirm PATH change">
+
+    <Window.Styles>
+        <!-- One diff cell: an entry on one side of the before/after comparison. -->
+        <Style Selector="Border.cell">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.cell controls|CharWrapTextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        </Style>
+
+        <!-- The one line being added: green, on the "after" side. -->
+        <Style Selector="Border.cell.added">
+            <Setter Property="Background" Value="#204ADE80" />
+            <Setter Property="BorderBrush" Value="{StaticResource OkBrush}" />
+        </Style>
+        <Style Selector="Border.cell.added controls|CharWrapTextBlock">
+            <Setter Property="Foreground" Value="{StaticResource OkBrush}" />
+        </Style>
+
+        <!-- The one line being removed: struck through, on the "before" side. -->
+        <Style Selector="Border.cell.removed">
+            <Setter Property="Background" Value="#20F87171" />
+            <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+        </Style>
+        <Style Selector="Border.cell.removed controls|CharWrapTextBlock">
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+            <Setter Property="TextDecorations" Value="Strikethrough" />
+        </Style>
+    </Window.Styles>
 
     <StackPanel Margin="24" Spacing="12">
 
@@ -15,24 +50,38 @@
 
         <TextBlock Classes="field" Text="{Binding PathChangeHeading}" TextWrapping="Wrap" />
         <TextBlock Classes="help"
-                   Text="Your user PATH only. Every other entry is left exactly as it is — including any %VARIABLES%, which stay unexpanded." />
+                   Text="Your user PATH only, one entry per line. Every other entry is left exactly as it is — including any %VARIABLES%, which stay unexpanded. Only the highlighted line changes." />
 
-        <StackPanel Spacing="4">
-            <TextBlock Classes="phead" Text="BEFORE" FontSize="10" />
-            <Border Background="#12000000" CornerRadius="6" Padding="10,8"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                <TextBlock Text="{Binding PathBefore}" Classes="mono"
-                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
-            </Border>
-        </StackPanel>
+        <!-- Column headers -->
+        <Grid ColumnDefinitions="*,12,*">
+            <TextBlock Grid.Column="0" Classes="phead" Text="BEFORE" FontSize="10" />
+            <TextBlock Grid.Column="2" Classes="phead" Text="AFTER" FontSize="10" />
+        </Grid>
 
-        <StackPanel Spacing="4">
-            <TextBlock Classes="phead" Text="AFTER" FontSize="10" />
-            <Border Background="#1A4ADE80" CornerRadius="6" Padding="10,8"
-                    BorderBrush="{StaticResource OkBrush}" BorderThickness="1">
-                <TextBlock Text="{Binding PathAfter}" Classes="mono" TextWrapping="Wrap" />
-            </Border>
-        </StackPanel>
+        <!-- The diff, side by side, one PATH entry per row. Scrolls when the PATH is long. -->
+        <Border Classes="panel" Padding="10,8">
+            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding PathDiffRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="env:PathDiffRow">
+                            <Grid ColumnDefinitions="*,12,*">
+                                <Border Grid.Column="0" Classes="cell" Classes.removed="{Binding IsRemoved}"
+                                        IsVisible="{Binding HasBefore}">
+                                    <controls:CharWrapTextBlock Source="{Binding Before}" Classes="mono"
+                                                                FontSize="11" TextWrapping="Wrap" />
+                                </Border>
+                                <Border Grid.Column="2" Classes="cell" Classes.added="{Binding IsAdded}"
+                                        IsVisible="{Binding HasAfter}">
+                                    <controls:CharWrapTextBlock Source="{Binding After}" Classes="mono"
+                                                                FontSize="11" TextWrapping="Wrap" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
 
         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
             <Button Classes="secondary" Content="Cancel"

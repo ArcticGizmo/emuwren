@@ -9,6 +9,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.2] - 2026-08-03
+
+### Added
+
+- **"Add a system image" picker** — pick an API level; Emuwren installs the Google APIs x86_64 image, its
+  platform and the newest build-tools to get you started.
+- **"Delete the SDK" ticks and locks "Stop the adb server" for you** — adb runs from inside the SDK, so it
+  has to go first.
+
+### Changed
+
+- **Home is a guided, numbered setup flow** — Java, the CLI, platform-tools + emulator, a system image,
+  `ANDROID_HOME`, then PATH — each step knowing what's done, what's next, and what's still blocked. The old
+  checks are folded in underneath.
+- **The SDK manager stays hidden until platform-tools and the emulator are installed.** Six hundred packages
+  are noise before then, and Home installs the two that matter.
+- **The PATH-change confirmation is a side-by-side diff**, one entry per line, the single changed line
+  highlighted.
+
+### Fixed
+
+- **"Delete the SDK" is selectable while adb is running from inside it** — it refused outright before, which
+  was one catch-22 too many, since stopping adb was exactly what it wanted.
+
+---
+
 ## [v0.1.1] - 2026-08-03
 
 ### Added

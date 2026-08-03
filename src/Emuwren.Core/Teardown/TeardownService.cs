@@ -511,12 +511,15 @@ public sealed class TeardownService(
             "every platform, build-tool and system image you've downloaded. Getting it back means " +
             "downloading it all again.";
 
-        // Something is running out of the SDK — almost always adb. Say so up front rather than letting the
-        // delete fail half-way through with a locked-file error.
+        // Something is running out of the SDK — adb, or a running emulator. Holder detection only ever finds
+        // those (it can't see an IDE holding a handle from elsewhere), and both are cleared by a stop-action
+        // that teardown runs first. So this stays *selectable* rather than refusing: ticking it force-ticks
+        // the stop it needs (see TeardownDependencies), and the run-time re-check in DeleteSdkDirectory is the
+        // backstop if that somehow doesn't happen. Refusing here just left the user unable to choose it.
         if (Blockers(found.Select(f => f.Path)) is { } blocked)
             return new TeardownItem(TeardownAction.DeleteSdkDirectory, "Delete the SDK",
-                $"{detail} Blocked: {blocked}. Tick “Stop the adb server” as well and it'll be cleared first.",
-                false, Blocker: blocked, Irreversible: true);
+                $"{detail} Currently {blocked} — ticking this stops it first, then deletes.",
+                true, Irreversible: true);
 
         return new TeardownItem(TeardownAction.DeleteSdkDirectory, "Delete the SDK", detail,
             true, Irreversible: true);

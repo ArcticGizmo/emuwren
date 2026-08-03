@@ -55,6 +55,17 @@ public sealed partial class TeardownItemViewModel(TeardownItem item) : ViewModel
 
     [ObservableProperty] private bool _isSelected;
 
+    /// <summary>
+    /// Ticked and held on because another selected action requires it (a delete needs the adb server stopped
+    /// first). The user can't untick it while the action that needs it is selected.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggle))]
+    private bool _isLocked;
+
+    /// <summary>The checkbox is interactive only when the action is available and not force-held on.</summary>
+    public bool CanToggle => CanSelect && !IsLocked;
+
     /// <summary>Destroys something re-running setup can't bring back — emulator disk images.</summary>
     public bool Irreversible => Item.Irreversible;
 
@@ -88,6 +99,14 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
     public event Action<OperationProgressViewModel>? OperationStarted;
 
     public ObservableCollection<TeardownItemViewModel> Items { get; } = [];
+
+    /// <summary>The actions the user has ticked themselves — the source of truth, kept apart from the ones
+    /// force-ticked as prerequisites so unticking a delete can revert its prerequisite.</summary>
+    readonly HashSet<TeardownAction> _manual = [];
+
+    /// <summary>Set while the dependency pass is writing back to the rows, so its own writes aren't mistaken
+    /// for user clicks.</summary>
+    bool _applyingDependencies;
 
     /// <summary>Processes holding an AVD's files open right now, each killable on its own — the reverse
     /// lookup's answer to "what's stopping my devices from deleting?".</summary>
@@ -162,6 +181,7 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
 
             foreach (var existing in Items) existing.PropertyChanged -= OnItemChanged;
             Items.Clear();
+            _manual.Clear();
 
             foreach (var item in items)
             {
@@ -193,6 +213,44 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
     void OnItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(TeardownItemViewModel.IsSelected)) return;
+
+        // A write from the dependency pass isn't a user choice — just keep the count in step.
+        if (_applyingDependencies)
+        {
+            SelectedCount = Items.Count(i => i.IsSelected);
+            return;
+        }
+
+        // A real click: record the user's intent, then re-derive the forced prerequisites from it.
+        if (sender is TeardownItemViewModel row)
+        {
+            if (row.IsSelected) _manual.Add(row.Action);
+            else _manual.Remove(row.Action);
+        }
+
+        ApplyDependencies();
+    }
+
+    /// <summary>
+    /// Tick and lock the prerequisites of whatever the user has selected (a delete needs the adb server
+    /// stopped first), and release any that are no longer required — reverting a force-ticked prerequisite
+    /// to whatever the user's own choice was. See <see cref="TeardownDependencies"/>.
+    /// </summary>
+    void ApplyDependencies()
+    {
+        var forced = TeardownDependencies.ForcedBy(_manual);
+
+        _applyingDependencies = true;
+        foreach (var item in Items)
+        {
+            // A prerequisite is only forced when it's actually available — there's nothing to lock on if,
+            // say, the adb server isn't even running.
+            var lockedOn = forced.Contains(item.Action) && item.CanSelect;
+            item.IsLocked = lockedOn;
+            item.IsSelected = item.CanSelect && (lockedOn || _manual.Contains(item.Action));
+        }
+        _applyingDependencies = false;
+
         SelectedCount = Items.Count(i => i.IsSelected);
     }
 
@@ -222,7 +280,15 @@ public partial class TeardownViewModel : PageViewModel, IOperationHost
     [RelayCommand]
     private void ClearSelection()
     {
-        foreach (var item in Items) item.IsSelected = false;
+        _manual.Clear();
+        _applyingDependencies = true;
+        foreach (var item in Items)
+        {
+            item.IsSelected = false;
+            item.IsLocked = false;
+        }
+        _applyingDependencies = false;
+        SelectedCount = 0;
         Confirmation = "";
     }
 

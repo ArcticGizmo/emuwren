@@ -5,12 +5,34 @@
              x:Class="Emuwren.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
 
+    <UserControl.Styles>
+        <!-- The round numbered marker at the left of each step. -->
+        <Style Selector="Border.marker">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+        <!-- The "do this next" step is lifted with an accent edge. -->
+        <Style Selector="Border.step.current">
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+        </Style>
+        <!-- A little status pill next to each step's title. -->
+        <Style Selector="Border.pill">
+            <Setter Property="Background" Value="{StaticResource ButtonBgBrush}" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Styles>
+
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="820" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="18">
+        <StackPanel MaxWidth="860" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="18">
 
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="3">
-                    <TextBlock Classes="pagetitle" Text="Home" />
+                    <TextBlock Classes="pagetitle" Text="Set up Android" />
                     <TextBlock Classes="help" Text="{Binding Summary}" />
                 </StackPanel>
                 <Button Grid.Column="1" Classes="secondary" Content="Re-check"
@@ -18,72 +40,101 @@
                         IsEnabled="{Binding !IsRefreshing}" />
             </Grid>
 
-            <!-- Status checks -->
-            <Border Classes="panel">
-                <StackPanel Spacing="4">
-                    <TextBlock Classes="phead" Text="SETUP" Margin="0,0,0,8" />
-                    <ItemsControl ItemsSource="{Binding Checks}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:DoctorCheckViewModel">
-                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto"
-                                      ColumnSpacing="12" Margin="0,7">
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Glyph}"
-                                               Foreground="{Binding StateBrush}"
-                                               FontSize="13" FontWeight="Bold" Width="14"
-                                               VerticalAlignment="Top" Margin="0,1,0,0" />
-                                    <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
-                                        <TextBlock Text="{Binding Title}" Classes="field" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Detail}" Classes="help" />
+            <!-- The guided steps -->
+            <ItemsControl ItemsSource="{Binding Steps}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SetupStepViewModel">
+                        <Border Classes="panel step" Classes.current="{Binding IsCurrent}" Margin="0,0,0,10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+
+                                <!-- Numbered marker -->
+                                <Border Grid.Column="0" Classes="marker" BorderBrush="{Binding MarkerBrush}">
+                                    <TextBlock Text="{Binding Marker}" Foreground="{Binding MarkerBrush}"
+                                               FontWeight="Bold" FontSize="13"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+
+                                <!-- Title, status, summary, path, folded detail -->
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="{Binding Title}" Classes="field" FontWeight="SemiBold"
+                                                   FontSize="14" VerticalAlignment="Center" />
+                                        <Border Classes="pill">
+                                            <TextBlock Text="{Binding StatusLabel}" FontSize="10" FontWeight="SemiBold"
+                                                       Foreground="{Binding MarkerBrush}" />
+                                        </Border>
                                     </StackPanel>
 
-                                    <!-- The path gets its own line, and the full width of the row rather
-                                         than the column the button leaves over: these run past a hundred
-                                         characters, and squeezed inline they wrap into shreds. CharWrap so
-                                         a long path fills each line instead of stranding "C:" on its own. -->
-                                    <controls:CharWrapTextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
-                                                         Source="{Binding Path}" Classes="mono" FontSize="11"
-                                                         Foreground="{StaticResource MutedBrush}"
-                                                         TextWrapping="Wrap" Margin="0,3,0,0"
-                                                         IsVisible="{Binding HasPath}" />
+                                    <TextBlock Text="{Binding Summary}" Classes="help" TextWrapping="Wrap" />
 
-                                    <!-- The installed-JDK list: one mono line each, same treatment as the
-                                         path since each line carries a path too. -->
-                                    <ItemsControl Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
-                                                  ItemsSource="{Binding Bullets}" Margin="0,3,0,0"
-                                                  IsVisible="{Binding HasBullets}">
+                                    <controls:CharWrapTextBlock Source="{Binding Path}" Classes="mono" FontSize="11"
+                                                                Foreground="{StaticResource MutedBrush}"
+                                                                TextWrapping="Wrap" Margin="0,2,0,0"
+                                                                IsVisible="{Binding HasPath}" />
+
+                                    <!-- Folded diagnostics: the checks this step owns, no buttons — informational. -->
+                                    <ItemsControl ItemsSource="{Binding Details}" Margin="0,4,0,0"
+                                                  IsVisible="{Binding HasDetails}">
                                         <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="x:String">
-                                                <controls:CharWrapTextBlock Source="{Binding}" Classes="mono"
-                                                                     FontSize="11" TextWrapping="Wrap"
-                                                                     Foreground="{StaticResource MutedBrush}"
-                                                                     Margin="0,1,0,0" />
+                                            <DataTemplate x:DataType="vm:DoctorCheckViewModel">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,3">
+                                                    <TextBlock Grid.Column="0" Text="{Binding Glyph}"
+                                                               Foreground="{Binding StateBrush}"
+                                                               FontSize="15" FontWeight="Bold" Width="16"
+                                                               TextAlignment="Center"
+                                                               VerticalAlignment="Top" Margin="0,0,0,0" />
+                                                    <StackPanel Grid.Column="1" Spacing="2">
+                                                        <TextBlock Text="{Binding Title}" Classes="help"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource FgBrush}" />
+                                                        <TextBlock Text="{Binding Detail}" Classes="help"
+                                                                   TextWrapping="Wrap" />
+                                                        <controls:CharWrapTextBlock Source="{Binding Path}" Classes="mono"
+                                                                                    FontSize="11" TextWrapping="Wrap"
+                                                                                    Foreground="{StaticResource MutedBrush}"
+                                                                                    Margin="0,1,0,0"
+                                                                                    IsVisible="{Binding HasPath}" />
+                                                        <ItemsControl ItemsSource="{Binding Bullets}"
+                                                                      IsVisible="{Binding HasBullets}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate x:DataType="x:String">
+                                                                    <controls:CharWrapTextBlock Source="{Binding}"
+                                                                        Classes="mono" FontSize="11" TextWrapping="Wrap"
+                                                                        Foreground="{StaticResource MutedBrush}"
+                                                                        Margin="0,1,0,0" />
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                </StackPanel>
 
-                                    <Button Grid.Row="0" Grid.Column="2" VerticalAlignment="Top"
-                                            Classes="secondary"
-                                            Classes.danger="{Binding FixIsUndo}"
-                                            Content="{Binding FixLabel}"
-                                            IsVisible="{Binding HasFix}"
-                                            IsEnabled="{Binding CanFix}"
-                                            Padding="12,6" FontSize="12"
-                                            Command="{Binding $parent[ItemsControl].DataContext.FixCommand}"
-                                            CommandParameter="{Binding}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
+                                <!-- The step's single action -->
+                                <Button Grid.Column="2" VerticalAlignment="Top"
+                                        Classes="secondary"
+                                        Classes.danger="{Binding ActionIsUndo}"
+                                        IsVisible="{Binding HasAction}"
+                                        IsEnabled="{Binding CanAct}"
+                                        Padding="12,6" FontSize="12"
+                                        Command="{Binding $parent[ItemsControl].DataContext.ActCommand}"
+                                        CommandParameter="{Binding}">
+                                    <!-- A TextBlock rather than string content, so the underscore in
+                                         "ANDROID_HOME" renders literally instead of as an access key. -->
+                                    <TextBlock Text="{Binding ActionLabel}" />
+                                </Button>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
 
-            <!-- ANDROID_HOME is edited in its own modal dialog (SetAndroidHomeWindow), raised from the
-                 check's fix button — a machine-environment edit shouldn't unfold below the checks where
-                 it's easy to miss. -->
-
-            <!-- The PATH change is confirmed in its own modal dialog (ConfirmPathChangeWindow), raised from
-                 the check's fix button — same reasoning as ANDROID_HOME: a PATH edit shouldn't unfold below
-                 the checks where it's easy to miss. -->
+            <!-- ANDROID_HOME, the PATH change, and the system-image picker each open in their own modal
+                 dialog (SetAndroidHomeWindow / ConfirmPathChangeWindow / RecommendSystemImageWindow), raised
+                 from the owning step's action button — a machine-environment edit or a package install
+                 shouldn't unfold below the steps where it's easy to miss. -->
 
             <SelectableTextBlock Classes="status" Classes.err="{Binding MessageIsError}"
                                  Classes.ok="{Binding !MessageIsError}"

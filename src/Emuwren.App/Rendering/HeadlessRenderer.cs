@@ -47,7 +47,7 @@ internal static class HeadlessRenderer
                     // so asking it to refresh again just hits its own reentrancy guard. Wait for the
                     // in-flight one to land instead, or the capture shows "Checking…" and nothing else.
                     if (page is HomeViewModel home)
-                        PumpUntil(() => !home.IsRefreshing && home.Checks.Count > 0);
+                        PumpUntil(() => !home.IsRefreshing && home.Steps.Count > 0);
 
                     // The SDK page loads lazily on activation, and reading the whole repository index takes
                     // seconds. Give it longer than the others rather than capturing a half-loaded list.
@@ -137,6 +137,7 @@ internal static class HeadlessRenderer
                 RenderProgressModal(outDir);
                 RenderSetAndroidHomeModal(outDir, services);
                 RenderConfirmPathChangeModal(outDir, services);
+                RenderRecommendImageModal(outDir, services);
                 RenderCreateAvdForm(outDir, services);
                 RenderCreateAvdModal(outDir);
                 RenderDebugWindow(outDir, services);
@@ -242,10 +243,13 @@ internal static class HeadlessRenderer
 
         // Pose a plausible add-to-PATH confirmation. Setting the properties directly (rather than
         // BeginPathChange) avoids raising the dialog-request event and reads nothing off the machine.
-        const string before = @"C:\Users\you\bin;C:\Program Files\Git\cmd";
-        home.PathChangeHeading = "Add %LOCALAPPDATA%\\Android\\Sdk\\platform-tools to your user PATH?";
+        // Setting PathAfter rebuilds the side-by-side diff the dialog renders.
+        const string before =
+            @"%SystemRoot%\system32;%SystemRoot%;C:\Program Files\Git\cmd;" +
+            @"C:\Users\you\.dotnet\tools;C:\Users\you\AppData\Local\Microsoft\WindowsApps;C:\Users\you\bin";
+        home.PathChangeHeading = "Add %ANDROID_HOME%\\platform-tools to your user PATH?";
         home.PathBefore = before;
-        home.PathAfter = before + @";%LOCALAPPDATA%\Android\Sdk\platform-tools";
+        home.PathAfter = before + @";%ANDROID_HOME%\platform-tools";
         home.IsConfirmingPathChange = true;
         Dispatcher.UIThread.RunJobs();
 
@@ -253,6 +257,44 @@ internal static class HeadlessRenderer
         window.Show();
         Dispatcher.UIThread.RunJobs();
         window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "confirm_path_change.png"));
+        window.Close();
+
+        // The reverse: a remove, so the struck-through "before" side is captured too.
+        home.PathChangeHeading = "Remove platform-tools from your user PATH?";
+        home.PathBefore = before + @";%ANDROID_HOME%\platform-tools";
+        home.PathAfter = before;
+        Dispatcher.UIThread.RunJobs();
+
+        var removeWindow = new ConfirmPathChangeWindow { DataContext = home };
+        removeWindow.Show();
+        Dispatcher.UIThread.RunJobs();
+        removeWindow.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "confirm_path_change_remove.png"));
+        removeWindow.Close();
+    }
+
+    /// <summary>
+    /// The "add a system image" picker — the modal the Home page's system-image step opens. Its state is
+    /// posed directly (an API level chosen, the packages it would install listed) rather than by running the
+    /// step, which would fetch the catalogue over the network. The renderer stays read-only and offline.
+    /// </summary>
+    static void RenderRecommendImageModal(string outDir, AppServices services)
+    {
+        var home = new MainWindowViewModel(services).Pages.OfType<HomeViewModel>().First();
+        PumpUntil(() => !home.IsRefreshing, timeoutMs: 5_000);
+
+        home.IsChoosingImage = true;
+        home.ApiChoices.Add("37.0");
+        home.ApiChoices.Add("36");
+        home.SelectedApi = "36";
+        home.PackagesToInstall.Add("system-images/android-36/google_apis/x86_64");
+        home.PackagesToInstall.Add("platforms/android-36");
+        home.PackagesToInstall.Add("build-tools/37.0.0");
+        Dispatcher.UIThread.RunJobs();
+
+        var window = new RecommendSystemImageWindow { DataContext = home };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "recommend_system_image.png"));
         window.Close();
     }
 

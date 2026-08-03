@@ -575,19 +575,20 @@ public class TeardownServiceTests : IDisposable
     }
 
     [Fact]
-    public void Deleting_the_sdk_is_blocked_while_something_runs_from_inside_it()
+    public void Deleting_the_sdk_stays_selectable_when_adb_holds_it()
     {
         // Exactly the live situation on the development machine: adb running out of platform-tools inside
-        // the SDK that "Delete the SDK" would remove.
+        // the SDK that "Delete the SDK" would remove. It must stay selectable — ticking it force-ticks
+        // "Stop the adb server", which runs first — rather than being refused so the user can't choose it.
         var adbPath = Path.Combine(SdkRoot, "platform-tools", "adb.exe");
         var rig = Build(processes: new FakeProcessInspector().With(48512, "adb", adbPath));
 
         var item = Item(rig.Service.Inspect(), TeardownAction.DeleteSdkDirectory);
 
-        Assert.False(item.Available);
-        Assert.Contains("adb (48512)", item.Blocker!);
-        // And it says how to clear it, rather than just refusing.
-        Assert.Contains("Stop the adb server", item.Detail);
+        Assert.True(item.Available);
+        Assert.Null(item.Blocker);
+        // The holder is still named, and it says it'll be stopped first.
+        Assert.Contains("adb (48512)", item.Detail);
     }
 
     [Fact]
