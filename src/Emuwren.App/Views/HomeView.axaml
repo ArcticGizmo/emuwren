@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             xmlns:controls="clr-namespace:Emuwren.App.Controls"
+             x:Class="Emuwren.App.Views.HomeView"
+             x:DataType="vm:HomeViewModel">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="820" Margin="32,36,32,32" HorizontalAlignment="Stretch" Spacing="18">
+
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Classes="pagetitle" Text="Home" />
+                    <TextBlock Classes="help" Text="{Binding Summary}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="secondary" Content="Re-check"
+                        VerticalAlignment="Top" Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding !IsRefreshing}" />
+            </Grid>
+
+            <!-- Status checks -->
+            <Border Classes="panel">
+                <StackPanel Spacing="4">
+                    <TextBlock Classes="phead" Text="SETUP" Margin="0,0,0,8" />
+                    <ItemsControl ItemsSource="{Binding Checks}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DoctorCheckViewModel">
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto"
+                                      ColumnSpacing="12" Margin="0,7">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Glyph}"
+                                               Foreground="{Binding StateBrush}"
+                                               FontSize="13" FontWeight="Bold" Width="14"
+                                               VerticalAlignment="Top" Margin="0,1,0,0" />
+                                    <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
+                                        <TextBlock Text="{Binding Title}" Classes="field" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Detail}" Classes="help" />
+                                    </StackPanel>
+
+                                    <!-- The path gets its own line, and the full width of the row rather
+                                         than the column the button leaves over: these run past a hundred
+                                         characters, and squeezed inline they wrap into shreds. CharWrap so
+                                         a long path fills each line instead of stranding "C:" on its own. -->
+                                    <controls:CharWrapTextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                                                         Source="{Binding Path}" Classes="mono" FontSize="11"
+                                                         Foreground="{StaticResource MutedBrush}"
+                                                         TextWrapping="Wrap" Margin="0,3,0,0"
+                                                         IsVisible="{Binding HasPath}" />
+
+                                    <!-- The installed-JDK list: one mono line each, same treatment as the
+                                         path since each line carries a path too. -->
+                                    <ItemsControl Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                                                  ItemsSource="{Binding Bullets}" Margin="0,3,0,0"
+                                                  IsVisible="{Binding HasBullets}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <controls:CharWrapTextBlock Source="{Binding}" Classes="mono"
+                                                                     FontSize="11" TextWrapping="Wrap"
+                                                                     Foreground="{StaticResource MutedBrush}"
+                                                                     Margin="0,1,0,0" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Button Grid.Row="0" Grid.Column="2" VerticalAlignment="Top"
+                                            Classes="secondary"
+                                            Classes.danger="{Binding FixIsUndo}"
+                                            Content="{Binding FixLabel}"
+                                            IsVisible="{Binding HasFix}"
+                                            IsEnabled="{Binding CanFix}"
+                                            Padding="12,6" FontSize="12"
+                                            Command="{Binding $parent[ItemsControl].DataContext.FixCommand}"
+                                            CommandParameter="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- ANDROID_HOME is edited in its own modal dialog (SetAndroidHomeWindow), raised from the
+                 check's fix button — a machine-environment edit shouldn't unfold below the checks where
+                 it's easy to miss. -->
+
+            <!-- The PATH change is confirmed in its own modal dialog (ConfirmPathChangeWindow), raised from
+                 the check's fix button — same reasoning as ANDROID_HOME: a PATH edit shouldn't unfold below
+                 the checks where it's easy to miss. -->
+
+            <SelectableTextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                                 Classes.ok="{Binding !MessageIsError}"
+                                 Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                                 IsVisible="{Binding HasMessage}" />
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

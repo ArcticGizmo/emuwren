@@ -1,0 +1,385 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             x:Class="Emuwren.App.Views.EmulatorsView"
+             x:DataType="vm:EmulatorsViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="ListBoxItem">
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <!-- A commented-out config.ini row: greyed and italic, so it reads as disabled but stays editable. -->
+        <Style Selector="Grid.commented TextBox">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontStyle" Value="Italic" />
+        </Style>
+        <!-- A value that fails its schema type: a red border on the box, matching the message below it. -->
+        <Style Selector="TextBox.invalid">
+            <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+        </Style>
+        <!-- The per-row validation message: amber for a warning, red when it's a hard error. -->
+        <Style Selector="TextBlock.issue">
+            <Setter Property="Foreground" Value="{StaticResource WarnBrush}" />
+        </Style>
+        <Style Selector="TextBlock.issue.err">
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid Margin="32,28,32,24" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+
+        <!-- Page header + adb banner. Hidden while editing so the editor takes the full height. -->
+        <StackPanel Grid.Row="0" Spacing="14" IsVisible="{Binding !IsEditing}">
+
+            <!-- Header -->
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Classes="pagetitle" Text="Emulators" />
+                    <TextBlock Classes="help" Text="{Binding Summary}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="secondary" Content="New device…" VerticalAlignment="Top"
+                        Command="{Binding BeginCreateCommand}" IsEnabled="{Binding !IsBusy}" />
+                <Button Grid.Column="2" Classes="secondary" Content="Refresh" VerticalAlignment="Top"
+                        Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsRefreshing}" />
+            </Grid>
+
+            <!-- adb server state. Worth showing because a stray server holds platform-tools open, which
+                 blocks updating or deleting the SDK — and almost every adb command starts one silently. -->
+            <Border IsVisible="{Binding AdbServerRunning}"
+                    Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="12,7"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{Binding AdbServerText}" Classes="help" VerticalAlignment="Center" />
+                    <Button Classes="secondary" Content="Stop it" Padding="10,3" FontSize="11"
+                            Command="{Binding StopAdbServerCommand}" IsEnabled="{Binding !IsBusy}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- Browse (list + overview) or Edit (full-content settings editor). -->
+        <Panel Grid.Row="1">
+
+        <Grid IsVisible="{Binding !IsEditing}" ColumnDefinitions="300,*" ColumnSpacing="14">
+
+            <Border Grid.Column="0" Classes="panel" Padding="8,10">
+                <DockPanel LastChildFill="True">
+                    <!-- A tool we need is missing: say which, and where to fix it. -->
+                    <Border DockPanel.Dock="Top" IsVisible="{Binding !ToolsReady}" Margin="4,2,4,10"
+                            Background="#26FBBF24" CornerRadius="8" Padding="10,8"
+                            BorderBrush="{StaticResource WarnBrush}" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="{Binding ToolsProblem}" Classes="help"
+                                       Foreground="{StaticResource TitleBrush}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Classes="secondary" Content="SDK" Padding="10,4" FontSize="11"
+                                        Command="{Binding GoToSdkCommand}" />
+                                <Button Classes="secondary" Content="Home" Padding="10,4" FontSize="11"
+                                        Command="{Binding GoHomeCommand}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Emulators adb sees that aren't AVDs we know about -->
+                    <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding Strays.Count}" Margin="4,10,4,2"
+                                Spacing="4">
+                        <TextBlock Classes="phead" Text="ALSO RUNNING" FontSize="10" />
+                        <ItemsControl ItemsSource="{Binding Strays}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Classes="help" FontSize="11" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <ListBox ItemsSource="{Binding Avds}" SelectedItem="{Binding Selected}"
+                             Background="Transparent" BorderThickness="0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AvdViewModel">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TitleBrush}" />
+                                    <TextBlock Text="{Binding Summary}" FontSize="11"
+                                               Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding StateLabel}" FontSize="11"
+                                               Foreground="{Binding StateBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Overview: read-only device info + lifecycle / maintenance / debug controls. -->
+            <Border Grid.Column="1" Classes="panel" Padding="0">
+                <Panel>
+                    <TextBlock Classes="help" Margin="18" VerticalAlignment="Top"
+                               IsVisible="{Binding !HasSelection}"
+                               Text="Select a virtual device, or create one with “New device…”." />
+
+                    <Grid IsVisible="{Binding HasSelection}" RowDefinitions="Auto,*" Margin="20,18">
+
+                        <!-- Title + top-right Edit / Delete -->
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                            <StackPanel Grid.Column="0" Spacing="3">
+                                <TextBlock Text="{Binding Selected.DisplayName}" Classes="pagetitle" FontSize="18" />
+                                <TextBlock Text="{Binding Selected.Summary}" Classes="help" />
+                                <TextBlock Text="{Binding Selected.StateLabel}" Classes="field"
+                                           Foreground="{Binding Selected.StateBrush}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Classes="secondary" Content="Edit"
+                                    VerticalAlignment="Top"
+                                    Command="{Binding BeginEditCommand}" IsEnabled="{Binding !IsBusy}" />
+                            <Button Grid.Column="2" Classes="danger" Content="Delete…"
+                                    VerticalAlignment="Top"
+                                    Command="{Binding RemoveCommand}" IsEnabled="{Binding !Selected.IsRunning}" />
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0">
+                            <StackPanel Spacing="22" MaxWidth="560" HorizontalAlignment="Left">
+
+                                <!-- Deleting an AVD takes its disk images and user data with it, and none of
+                                     that comes back. Confirmed, like every other destructive action here, and
+                                     it says how much is about to go. -->
+                                <Border IsVisible="{Binding IsConfirmingDelete}"
+                                        Background="#1AF87171" CornerRadius="8" Padding="14,12"
+                                        BorderBrush="{StaticResource DangerBrush}" BorderThickness="1">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Classes="field" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                   Text="{Binding Selected.Name, StringFormat='Delete “{0}” for good?'}" />
+                                        <TextBlock Classes="help" TextWrapping="Wrap"
+                                                   Text="Its disk images and everything on the device — installed apps, accounts, files — go with it. This can't be undone." />
+                                        <SelectableTextBlock Text="{Binding DeleteDetail}" Classes="mono"
+                                                             FontSize="11" TextWrapping="Wrap"
+                                                             Foreground="{StaticResource MutedBrush}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <Button Classes="danger" Content="Delete it"
+                                                    Command="{Binding ConfirmDeleteCommand}" />
+                                            <Button Classes="secondary" Content="Cancel"
+                                                    Command="{Binding CancelDeleteCommand}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Lifecycle -->
+                                <StackPanel Spacing="10">
+                                    <TextBlock Classes="phead" Text="LIFECYCLE" />
+                                    <TextBlock Classes="help"
+                                               Text="Starting blocks until the emulator has finished booting — that's how the CLI behaves. You can leave the progress window open and carry on." />
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <Button Classes="primary" Content="Start"
+                                                Command="{Binding StartCommand}"
+                                                IsEnabled="{Binding !Selected.IsRunning}" />
+                                        <Button Classes="secondary" Content="Cold boot"
+                                                Command="{Binding ColdBootCommand}"
+                                                IsEnabled="{Binding !Selected.IsRunning}" />
+                                        <Button Classes="secondary" Content="Stop"
+                                                Command="{Binding StopCommand}"
+                                                IsEnabled="{Binding Selected.IsRunning}" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Maintenance + Debug -->
+                                <StackPanel Spacing="10">
+                                    <TextBlock Classes="phead" Text="MAINTENANCE" />
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <Button Classes="secondary" Content="Screenshot"
+                                                Command="{Binding ScreenshotCommand}"
+                                                IsEnabled="{Binding Selected.IsReady}" />
+                                        <!-- Open the captures folder (reveals the last shot if there is one).
+                                             Not gated on the device — past captures are worth reaching even
+                                             when nothing's running. -->
+                                        <Button Classes="secondary" Padding="9,6"
+                                                Command="{Binding OpenCapturesFolderCommand}"
+                                                ToolTip.Tip="Open the captures folder">
+                                            <PathIcon Width="15" Height="15"
+                                                      Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
+                                        </Button>
+                                        <Button Classes="secondary" Content="Debug…"
+                                                Command="{Binding OpenDebugCommand}"
+                                                IsEnabled="{Binding Selected.IsReady}" />
+                                        <Button Classes="danger" Content="Wipe data"
+                                                Command="{Binding WipeDataCommand}"
+                                                IsEnabled="{Binding !Selected.IsRunning}" />
+                                    </StackPanel>
+                                    <TextBlock Classes="help"
+                                               Text="Screenshots are saved to Emuwren's captures folder (the button beside Screenshot opens it). Debug opens live logcat and device properties in its own window. Wiping launches the device with its user data cleared." />
+                                </StackPanel>
+
+                                <!-- Hardware (read-only — change it with Edit) -->
+                                <StackPanel Spacing="10">
+                                    <TextBlock Classes="phead" Text="HARDWARE" />
+                                    <Grid ColumnDefinitions="150,*" RowSpacing="9"
+                                          RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="help" Text="RAM" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" Text="{Binding RamDisplay}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="help" Text="VM heap" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="field" Text="{Binding HeapDisplay}" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="help" Text="CPU cores" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="field" Text="{Binding CoresDisplay}" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="help" Text="Resolution" />
+                                        <TextBlock Grid.Row="3" Grid.Column="1" Classes="field" Text="{Binding ResolutionDisplay}" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Classes="help" Text="Density" />
+                                        <TextBlock Grid.Row="4" Grid.Column="1" Classes="field" Text="{Binding DensityDisplay}" />
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Classes="help" Text="GPU mode" />
+                                        <TextBlock Grid.Row="5" Grid.Column="1" Classes="field" Text="{Binding GpuDisplay}" />
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Classes="help" Text="Boot" />
+                                        <TextBlock Grid.Row="6" Grid.Column="1" Classes="field" Text="{Binding ColdBootDisplay}" />
+                                    </Grid>
+                                    <TextBlock Classes="help"
+                                               Text="Change any of these — and every other config.ini key — with Edit." />
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Panel>
+            </Border>
+        </Grid>
+
+        <!-- Edit: the full-content settings editor, straight into this AVD's config.ini. -->
+        <Border IsVisible="{Binding IsEditing}" Classes="panel" Padding="0">
+            <Grid RowDefinitions="Auto,*" Margin="20,18">
+
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                        <TextBlock Classes="pagetitle" FontSize="18"
+                                   Text="{Binding Selected.DisplayName, StringFormat='Editing “{0}”'}" />
+                        <TextBlock Classes="help"
+                                   Text="Written straight into this AVD's config.ini. Only the keys you change are touched — cameras, sensors and the SD card are left alone, and the original is kept as config.ini.emuwren.bak." />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                        <Button Classes="secondary" Content="Cancel"
+                                Command="{Binding CancelEditCommand}" />
+                        <Button Classes="primary" Content="Save"
+                                Command="{Binding SaveEditCommand}" IsEnabled="{Binding CanEditHardware}" />
+                    </StackPanel>
+                </Grid>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,16,0,0">
+                    <StackPanel Spacing="16" MaxWidth="560" HorizontalAlignment="Left">
+                        <TextBlock Classes="status warn" FontSize="12" TextWrapping="Wrap"
+                                   IsVisible="{Binding !CanEditHardware}"
+                                   Text="Stop the device to change its hardware — the emulator reads this file when it launches." />
+
+                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
+                              ColumnSpacing="14" RowSpacing="12"
+                              IsEnabled="{Binding CanEditHardware}">
+                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                                <TextBlock Classes="field" Text="RAM (MB)" />
+                                <TextBox Text="{Binding RamText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="field" Text="VM heap (MB)" />
+                                <TextBox Text="{Binding HeapText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+                                <TextBlock Classes="field" Text="CPU cores" />
+                                <TextBox Text="{Binding CoresText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="field" Text="Screen density (dpi)" />
+                                <TextBox Text="{Binding DensityText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4">
+                                <TextBlock Classes="field" Text="Screen width (px)" />
+                                <TextBox Text="{Binding WidthText}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="field" Text="Screen height (px)" />
+                                <TextBox Text="{Binding HeightText}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Spacing="4" IsEnabled="{Binding CanEditHardware}">
+                            <TextBlock Classes="field" Text="GPU mode" />
+                            <ComboBox ItemsSource="{Binding GpuModes}" SelectedItem="{Binding GpuMode}"
+                                      MinWidth="220" HorizontalAlignment="Left" />
+                        </StackPanel>
+
+                        <CheckBox IsChecked="{Binding ColdBootAlways}"
+                                  IsEnabled="{Binding CanEditHardware}"
+                                  Foreground="{StaticResource FgBrush}"
+                                  Content="Always cold boot (ignore snapshots)" />
+
+                        <!-- Straight to the raw file, for edits the in-app editor doesn't cover. Opens what's
+                             on disk, so it's separate from any unsaved changes here. -->
+                        <StackPanel Spacing="4">
+                            <Button Classes="secondary" Content="Open config.ini in your editor"
+                                    HorizontalAlignment="Left"
+                                    Command="{Binding OpenConfigFileCommand}" />
+                            <TextBlock Classes="help"
+                                       Text="Opens the file on disk in your default editor — save your changes here first, or they won't show." />
+                        </StackPanel>
+
+                        <!-- The "any setting" escape hatch: every config.ini key, edited surgically. -->
+                        <Expander Header="Advanced — all config.ini keys"
+                                  IsEnabled="{Binding CanEditHardware}">
+                            <StackPanel Spacing="10" Margin="0,10,0,0">
+                                <TextBlock Classes="help"
+                                           Text="Every key in this AVD's config.ini. Edit a value, add a key, or comment one out — a commented key stays here (greyed) and is kept in the file as “#key=value” so it can be tweaked or re-enabled, never deleted. Values are checked against the emulator's schema; hover a key for its type and description. The write is surgical, so untouched keys and existing comments survive, and the original is kept as config.ini.emuwren.bak." />
+
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                    <TextBox Grid.Column="0" Text="{Binding ConfigSearch}"
+                                             PlaceholderText="Search keys — e.g. “gpu mode”, “sensor”, “ram”" />
+                                    <TextBlock Grid.Column="1" Text="{Binding ConfigFilterSummary}"
+                                               Classes="help" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding VisibleConfigKeys}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ConfigEntryViewModel">
+                                            <StackPanel Spacing="2" Margin="0,0,0,6">
+                                                <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8"
+                                                      Classes.commented="{Binding IsCommented}">
+                                                    <TextBox Grid.Column="0" Text="{Binding Name}"
+                                                             Classes="mono" FontSize="12"
+                                                             IsReadOnly="{Binding IsExisting}"
+                                                             ToolTip.Tip="{Binding Hint}"
+                                                             PlaceholderText="key" />
+                                                    <TextBox Grid.Column="1" Text="{Binding Value}"
+                                                             Classes="mono" FontSize="12"
+                                                             Classes.invalid="{Binding IsError}"
+                                                             ToolTip.Tip="{Binding Hint}"
+                                                             PlaceholderText="value" />
+                                                    <Button Grid.Column="2" Classes="secondary"
+                                                            Content="Comment out" Padding="10,6" FontSize="12"
+                                                            IsVisible="{Binding !IsCommented}"
+                                                            ToolTip.Tip="Comment this key out — kept as “#key=value” and ignored by the emulator"
+                                                            Command="{Binding $parent[ItemsControl].DataContext.ToggleCommentCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Grid.Column="2" Classes="secondary"
+                                                            Content="Uncomment" Padding="10,6" FontSize="12"
+                                                            IsVisible="{Binding IsCommented}"
+                                                            ToolTip.Tip="Re-enable this key"
+                                                            Command="{Binding $parent[ItemsControl].DataContext.ToggleCommentCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                </Grid>
+                                                <!-- Schema check: red for a type mismatch, amber for an
+                                                     off-enum value. Only for live, known keys. -->
+                                                <TextBlock Text="{Binding Issue}" IsVisible="{Binding HasIssue}"
+                                                           Classes="issue" Classes.err="{Binding IsError}"
+                                                           FontSize="11" Margin="4,0,0,0" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Classes="secondary" Content="Add key" HorizontalAlignment="Left"
+                                        Command="{Binding AddConfigKeyCommand}" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        </Panel>
+
+        <!-- Status message. The new-device form now lives in its own modal (CreateAvdWindow). -->
+        <TextBlock Grid.Row="2" Classes="status" Classes.err="{Binding MessageIsError}"
+                   Classes.ok="{Binding !MessageIsError}"
+                   Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                   IsVisible="{Binding HasMessage}" />
+    </Grid>
+</UserControl>

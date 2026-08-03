@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             x:Class="Emuwren.App.Views.TeardownView"
+             x:DataType="vm:TeardownViewModel">
+
+    <DockPanel LastChildFill="True">
+
+        <!-- Danger banner. Persistent and unmissable: every action below this line changes the machine
+             outside anything the app can put back. -->
+        <Border DockPanel.Dock="Top" Padding="24,12" Background="#3BF87171"
+                BorderBrush="{StaticResource DangerBrush}" BorderThickness="0,0,0,2">
+            <StackPanel Spacing="3">
+                <TextBlock Text="DANGER — THESE ACTIONS ARE DESTRUCTIVE" FontSize="10" FontWeight="SemiBold"
+                           LetterSpacing="1.5" Foreground="{StaticResource DangerBrush}" />
+                <TextBlock FontSize="12" Foreground="{StaticResource TitleBrush}" TextWrapping="Wrap"
+                           Text="Teardown undoes setup so you can test it again. It edits your real environment, uninstalls the Android CLI, and deletes virtual devices along with their disk images. Nothing here can be undone by Emuwren." />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="820" Margin="32,26,32,32" HorizontalAlignment="Stretch" Spacing="18">
+
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                        <TextBlock Classes="pagetitle" Text="Teardown" />
+                        <TextBlock Classes="help" Text="{Binding Summary}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="secondary" Content="Re-check" VerticalAlignment="Top"
+                            Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsRefreshing}" />
+                </Grid>
+
+                <!-- What can be torn down -->
+                <Border Classes="panel">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="phead" Text="CHOOSE WHAT TO UNDO" Margin="0,0,0,8" />
+                        <ItemsControl ItemsSource="{Binding Items}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TeardownItemViewModel">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,7">
+                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}"
+                                                  IsEnabled="{Binding CanSelect}" VerticalAlignment="Top" />
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Title}" Classes="field"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{Binding TitleBrush}" />
+                                                <Border IsVisible="{Binding Irreversible}"
+                                                        Background="#26F87171" CornerRadius="8" Padding="7,1"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="cannot be undone" FontSize="10"
+                                                               Foreground="{StaticResource DangerBrush}" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Detail}" Classes="help" />
+                                            <TextBlock Text="{Binding Blocker}" FontSize="11"
+                                                       Foreground="{StaticResource WarnBrush}"
+                                                       IsVisible="{Binding HasBlocker}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Confirmation. Two gates: a tick and the typed phrase. -->
+                <Border Classes="panel" IsVisible="{Binding HasSelection}"
+                        BorderBrush="{StaticResource DangerBrush}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Classes="phead" Text="CONFIRM"
+                                   Foreground="{StaticResource DangerBrush}" />
+                        <TextBlock Classes="help" TextWrapping="Wrap"
+                                   IsVisible="{Binding SelectedIncludesIrreversible}"
+                                   Foreground="{StaticResource DangerBrush}"
+                                   Text="One of the selected actions deletes emulator disk images. Anything installed on those devices, and any data on them, goes with them — re-running setup will not bring it back." />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="field" VerticalAlignment="Center" Text="Type" />
+                            <TextBlock Classes="mono" VerticalAlignment="Center" FontSize="13"
+                                       FontWeight="SemiBold" Foreground="{StaticResource DangerBrush}"
+                                       Text="{Binding ConfirmationPhrase}" />
+                            <TextBlock Classes="field" VerticalAlignment="Center" Text="to enable the button:" />
+                        </StackPanel>
+                        <TextBox Text="{Binding Confirmation}" Width="220" HorizontalAlignment="Left"
+                                 Classes="mono" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button Classes="danger" Content="{Binding RunLabel}"
+                                    FontWeight="SemiBold"
+                                    Command="{Binding RunCommand}" IsEnabled="{Binding CanRun}" />
+                            <Button Classes="secondary" Content="Cancel"
+                                    Command="{Binding ClearSelectionCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                           Classes.ok="{Binding !MessageIsError}"
+                           Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                           IsVisible="{Binding HasMessage}" />
+
+                <!-- Per-action outcomes, including anything that couldn't be undone -->
+                <Border Classes="panel" IsVisible="{Binding Results.Count}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="phead" Text="WHAT HAPPENED" />
+                        <ItemsControl ItemsSource="{Binding Results}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Classes="help" Margin="0,2" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Classes="secondary" Content="Go to Home" HorizontalAlignment="Left"
+                                Command="{Binding GoHomeCommand}" />
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

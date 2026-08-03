@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Rasterises the project's single source-of-truth logo (emuwren.svg) into the icon assets the app
+    needs. Run with `dotnet run` here (or tools/gen-icons.ps1).
+
+    Kept out of emuwren.slnx on purpose: only the generated assets are committed, so nothing in the
+    shipping app depends on the SVG renderer (System.Drawing, Windows-only).
+
+    Adapted from sprig's IconGen (../sprig/tools/IconGen). Emuwren is Windows-only, so this trims the
+    macOS .icns output, and it does not emit an in-app vector logo — the app reuses the 256px PNG.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>false</UseWindowsForms>
+    <RootNamespace>Emuwren.IconGen</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Svg" Version="3.4.7" />
+  </ItemGroup>
+</Project>

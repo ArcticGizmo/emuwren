@@ -1,0 +1,80 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        x:Class="Emuwren.App.Views.DebugWindow"
+        x:DataType="vm:DebugViewModel"
+        Width="960" Height="680" MinWidth="560" MinHeight="400"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource FormBgBrush}"
+        Title="{Binding Title}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="20" RowSpacing="12">
+
+        <StackPanel Grid.Row="0" Spacing="10">
+            <TextBlock Text="{Binding Title}" Classes="pagetitle" FontSize="16" />
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+                <Button Grid.Column="0" Classes="primary" Content="Start logcat"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding StartLogcatCommand}"
+                        IsVisible="{Binding !IsLogging}" />
+                <Button Grid.Column="0" Classes="danger" Content="Stop logcat"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding StopLogcatCommand}"
+                        IsVisible="{Binding IsLogging}" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding LogLevels}"
+                          SelectedItem="{Binding LogLevel}" MinWidth="110" />
+                <CheckBox Grid.Column="2" Content="Wrap" IsChecked="{Binding WordWrap}"
+                          Foreground="{StaticResource FgBrush}"
+                          ToolTip.Tip="Wrap long lines instead of scrolling them sideways" />
+                <TextBox Grid.Column="3" Text="{Binding LogSearch}"
+                         PlaceholderText="Filter by tag or message" />
+                <Button Grid.Column="4" Classes="secondary" Content="↓ Bottom"
+                        Padding="12,6" FontSize="12"
+                        ToolTip.Tip="Jump to the newest line and follow the tail"
+                        Command="{Binding JumpToBottomCommand}" />
+                <Button Grid.Column="5" Classes="secondary" Content="Clear"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding ClearLogCommand}" />
+            </Grid>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="#18000000" CornerRadius="8" Padding="4"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+            <!-- A read-only multiline TextBox: a stock control, so no compositor surprises, and it gives
+                 native multiline selection, copy, and a horizontal pan while dragging a selection. The
+                 code-behind fills its text from the view-model on a throttle and follows the tail. -->
+            <TextBox x:Name="LogBox"
+                     IsReadOnly="True" AcceptsReturn="True" IsUndoEnabled="False"
+                     Background="Transparent" BorderThickness="0"
+                     Foreground="{StaticResource FgBrush}"
+                     FontFamily="Cascadia Code, Consolas, monospace" FontSize="12"
+                     TextWrapping="NoWrap"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
+        </Border>
+
+        <StackPanel Grid.Row="2" Spacing="8">
+            <Button Classes="secondary" Content="Read device properties" HorizontalAlignment="Left"
+                    Padding="12,6" FontSize="12"
+                    Command="{Binding LoadPropertiesCommand}" />
+            <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"
+                          IsVisible="{Binding DeviceProperties.Count}">
+                <ItemsControl ItemsSource="{Binding DeviceProperties}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DevicePropertyViewModel">
+                            <Grid ColumnDefinitions="220,*" Margin="0,2">
+                                <TextBlock Grid.Column="0" Text="{Binding Name}" Classes="mono" FontSize="11"
+                                           Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Value}" Classes="mono" FontSize="11"
+                                           TextWrapping="Wrap" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Classes="status err" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap"
+                       IsVisible="{Binding HasMessage}" />
+        </StackPanel>
+    </Grid>
+</Window>

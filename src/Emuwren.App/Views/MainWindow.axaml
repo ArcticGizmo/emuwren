@@ -1,0 +1,149 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        x:Class="Emuwren.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Width="1280" Height="820"
+        MinWidth="820" MinHeight="520"
+        Background="{StaticResource FormBgBrush}"
+        Icon="/Assets/emuwren.ico"
+        Title="Emuwren">
+
+    <Window.Styles>
+        <!-- Left-nav items: chromeless buttons whose inner Border carries hover + active state. -->
+        <Style Selector="Button.nav">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.nav /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.nav:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.navitem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="10,8" />
+        </Style>
+        <Style Selector="Button.nav:pointerover Border.navitem">
+            <Setter Property="Background" Value="{StaticResource ButtonBgBrush}" />
+        </Style>
+        <Style Selector="Border.navitem.active">
+            <Setter Property="Background" Value="#2660A5FA" />
+        </Style>
+        <Style Selector="Border.navitem.active > Grid > TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TitleBrush}" />
+        </Style>
+
+        <!-- Section labels. The Danger one is red, so Teardown never reads as an everyday page. -->
+        <Style Selector="TextBlock.navhead">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        </Style>
+        <Style Selector="TextBlock.navhead.danger">
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+        </Style>
+    </Window.Styles>
+
+    <Grid ColumnDefinitions="200,*">
+
+        <!-- Left nav -->
+        <Border Grid.Column="0" Background="{StaticResource PanelBgBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="18,20,18,18">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="emuwren" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TitleBrush}" />
+                        <!-- Dev instances write to a separate store; flag it so it's obvious at a glance. -->
+                        <TextBlock Text="- DEV" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"
+                                   Foreground="{StaticResource DevBrush}" IsVisible="{Binding IsDevInstance}" />
+                    </StackPanel>
+                    <TextBlock Text="android cli, sdk + emulators"
+                               Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,6,0,0" />
+                </StackPanel>
+
+                <!-- Pinned to the bottom of the nav, below the workflow pages -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="8,4,8,10" Spacing="2">
+                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Margin="4,0,4,4" />
+                    <Button Classes="nav" Command="{Binding NavigateCommand}" CommandParameter="{Binding Settings}">
+                        <Border Classes="navitem" Classes.active="{Binding Settings.IsActive}">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="Settings" FontSize="14"
+                                           VerticalAlignment="Center" Foreground="{StaticResource FgBrush}" />
+                            </Grid>
+                        </Border>
+                    </Button>
+                    <Button Classes="nav" Command="{Binding NavigateCommand}" CommandParameter="{Binding About}">
+                        <Border Classes="navitem" Classes.active="{Binding About.IsActive}">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="About" FontSize="14"
+                                           VerticalAlignment="Center" Foreground="{StaticResource FgBrush}" />
+                                <TextBlock Grid.Column="1" Text="{Binding About.Version}" FontSize="11"
+                                           VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                        </Border>
+                    </Button>
+                </StackPanel>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding NavItems}" Margin="8,4">
+                        <ItemsControl.DataTemplates>
+                            <!-- Section label ("Manage" / "Run" / "Danger") -->
+                            <DataTemplate DataType="vm:NavHeaderViewModel" x:CompileBindings="False">
+                                <TextBlock Text="{Binding Label}" FontSize="10" FontWeight="SemiBold"
+                                           LetterSpacing="1.5" Classes="navhead"
+                                           Classes.danger="{Binding IsDanger}"
+                                           Margin="12,14,12,4" />
+                            </DataTemplate>
+                            <!-- Navigable page (matches any PageViewModel subclass) -->
+                            <DataTemplate DataType="vm:PageViewModel" x:CompileBindings="False">
+                                <Button Classes="nav"
+                                        AutomationProperties.AutomationId="{Binding Title, StringFormat='nav:{0}'}"
+                                        Command="{Binding $parent[ItemsControl].DataContext.NavigateCommand}"
+                                        CommandParameter="{Binding}">
+                                    <Border Classes="navitem" Classes.active="{Binding IsActive}">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="14"
+                                                       VerticalAlignment="Center" Foreground="{StaticResource FgBrush}" />
+                                            <Border Grid.Column="1" IsVisible="{Binding ShowNavCount}"
+                                                    Background="{StaticResource ButtonBgBrush}" CornerRadius="10"
+                                                    Padding="7,1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding NavCount}" FontSize="11"
+                                                           Foreground="{StaticResource MutedBrush}" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.DataTemplates>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Content -->
+        <DockPanel Grid.Column="1" LastChildFill="True">
+            <!-- Update-available notice (notification only; does not auto-update) -->
+            <Border DockPanel.Dock="Top" Padding="16,8" Background="{StaticResource AccentBrush}"
+                    IsVisible="{Binding UpdateNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding UpdateNotice}" Foreground="#0B1220"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Button Grid.Column="1" Content="Dismiss" Command="{Binding DismissUpdateNoticeCommand}"
+                            Background="Transparent" Foreground="#0B1220" />
+                </Grid>
+            </Border>
+
+            <ContentControl Content="{Binding CurrentPage}" Margin="0" />
+        </DockPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        x:Class="Emuwren.App.Views.SetAndroidHomeWindow"
+        x:DataType="vm:HomeViewModel"
+        Width="600" MinHeight="240" SizeToContent="Height" MaxHeight="720"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource FormBgBrush}"
+        Title="Emuwren — Set ANDROID_HOME">
+
+    <StackPanel Margin="24" Spacing="14">
+
+        <TextBlock Text="Set ANDROID_HOME" Classes="pagetitle" FontSize="17" />
+
+        <TextBlock Classes="help"
+                   Text="Already-open terminals keep the old value until they're restarted." />
+        <TextBlock Classes="help" Text="{Binding AndroidHomeHint}"
+                   IsVisible="{Binding AndroidHomeHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Grid.Column="0" Text="{Binding AndroidHomeInput}"
+                     PlaceholderText="e.g. C:\Users\you\AppData\Local\Android\Sdk" />
+            <Button Grid.Column="1" Classes="secondary" Content="Browse…"
+                    Command="{Binding BrowseForAndroidHomeCommand}" />
+        </Grid>
+
+        <!-- Scope. Off by default: the user-scope write needs no elevation. -->
+        <StackPanel Spacing="6">
+            <CheckBox IsChecked="{Binding SetAndroidHomeForEveryone}"
+                      Foreground="{StaticResource FgBrush}"
+                      Content="Set it for everyone on this PC (needs administrator rights)" />
+            <TextBlock Classes="help" Text="{Binding AndroidHomeScopeHint}" Margin="26,0,0,0" />
+        </StackPanel>
+
+        <!-- A save that keeps the dialog open (an "everyone" write declined at the UAC prompt, say) reports
+             here, since the page's own status line is behind the modal. -->
+        <SelectableTextBlock Classes="status" Classes.err="{Binding MessageIsError}"
+                             Classes.ok="{Binding !MessageIsError}"
+                             Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                             IsVisible="{Binding HasMessage}" />
+
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+            <Button Classes="secondary" Content="Cancel"
+                    Command="{Binding CancelEditAndroidHomeCommand}" />
+            <Button Classes="primary" Content="{Binding SaveAndroidHomeLabel}"
+                    Command="{Binding SaveAndroidHomeCommand}" />
+        </StackPanel>
+    </StackPanel>
+</Window>
