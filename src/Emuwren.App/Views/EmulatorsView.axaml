@@ -205,7 +205,7 @@
                                                 IsEnabled="{Binding !Selected.IsRunning}" />
                                     </StackPanel>
                                     <TextBlock Classes="help"
-                                               Text="Screenshots are saved under ./captures. Debug opens live logcat and device properties in its own window. Wiping launches the device with its user data cleared." />
+                                               Text="Screenshots are saved to Emuwren's captures folder (the button beside Screenshot opens it). Debug opens live logcat and device properties in its own window. Wiping launches the device with its user data cleared." />
                                 </StackPanel>
 
                                 <!-- Hardware (read-only — change it with Edit) -->

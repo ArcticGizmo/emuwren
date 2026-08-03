@@ -763,8 +763,9 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
         IsBusy = true;
         try
         {
-            // Under the working directory, per the project's capture convention — never a temp folder.
-            var directory = System.IO.Path.Combine(System.Environment.CurrentDirectory, "captures");
+            // The store's captures folder (a sibling of settings.json), so an installed build writes to a
+            // stable per-user location that survives updates — not the volatile install directory.
+            var directory = _services.Paths.CapturesDir;
             var stamp = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             var path = System.IO.Path.Combine(directory, $"{stamp}-{avd.Name}.png");
 
@@ -790,7 +791,7 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
     [RelayCommand]
     private void OpenCapturesFolder()
     {
-        var directory = System.IO.Path.Combine(System.Environment.CurrentDirectory, "captures");
+        var directory = _services.Paths.CapturesDir;
         try
         {
             if (ScreenshotPath is { Length: > 0 } shot && System.IO.File.Exists(shot))

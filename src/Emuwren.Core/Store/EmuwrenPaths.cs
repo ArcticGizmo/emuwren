@@ -18,6 +18,13 @@ public interface IEmuwrenPaths
 
     /// <summary>Cached <c>android info</c>, so Home's checks don't pay the CLI's ~1s JRE launch every load.</summary>
     string CliInfoCacheFile { get; }
+
+    /// <summary>
+    /// Where emulator screenshots are saved. Lives in the store (a sibling of <see cref="SettingsFile"/>)
+    /// rather than the working directory, so an installed build writes to a stable per-user location
+    /// instead of <c>%LOCALAPPDATA%\Emuwren\current</c> — which Velopack replaces on every update.
+    /// </summary>
+    string CapturesDir { get; }
 }
 
 /// <summary>Filesystem implementation of <see cref="IEmuwrenPaths"/>.</summary>
@@ -31,4 +38,5 @@ public sealed class EmuwrenPaths : IEmuwrenPaths
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string SdkCacheFile => Path.Combine(Root, "sdk-catalog.json");
     public string CliInfoCacheFile => Path.Combine(Root, "cli-info.json");
+    public string CapturesDir => Path.Combine(Root, "captures");
 }

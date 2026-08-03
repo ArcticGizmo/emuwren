@@ -7,8 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [v0.1.0] - 2026-08-03
+
 ### Added
 
+- **Install in one line of PowerShell** — `irm .../install.ps1 | iex` fetches the checksum-verified
+  installer, per-user, no admin. Updates from there are in-app.
 - **Setup checks with fixes attached.** Home reports the Android CLI, `ANDROID_HOME`, `platform-tools`
   on your PATH, and adb — each with a button that fixes it. And they're quick: `android info` launches the
   CLI's bundled JRE — about a second — so its result is cached against the executable it came from and
