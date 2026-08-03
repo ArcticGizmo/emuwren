@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-<strong>A desktop front end for the Android CLI — its setup, its SDK packages, and your emulators.</strong>
+<strong>So lightweight you won't need Android Studio</strong>
 </p>
 
 <br>
