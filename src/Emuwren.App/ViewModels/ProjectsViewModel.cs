@@ -347,22 +347,30 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
     {
         if (Selected is not { IsHealthy: true }) return;
         Message = "";
-        _editingOriginal = null;
-        DefineIsEdit = false;
-        LoadApiLevels();
+        try
+        {
+            _editingOriginal = null;
+            DefineIsEdit = false;
+            LoadApiLevels();
 
-        DefineDevice ??= DeviceProfiles.ById("medium_phone") ?? DeviceProfiles.All[0];
-        if (DefineApi.Length == 0 || !ApiLevels.Contains(DefineApi))
-            // Default to the newest numeric level rather than a codename (CANARY sorts first but is rarely
-            // what you want for a new device).
-            DefineApi = ApiLevels.FirstOrDefault(a => a.All(char.IsDigit))
-                        ?? ApiLevels.FirstOrDefault() ?? "34";
-        DefineVariant = "google_apis_playstore";
-        DefineAbi = "x86_64";
-        DefineDisplayName = "";
-        ApplyDeviceDefaults(DefineDevice);
-        DefineName = SuggestDefineName();
-        IsDefining = true;
+            DefineDevice ??= DeviceProfiles.ById("medium_phone") ?? DeviceProfiles.All[0];
+            if (DefineApi.Length == 0 || !ApiLevels.Contains(DefineApi))
+                // Default to the newest numeric level rather than a codename (CANARY sorts first but is
+                // rarely what you want for a new device).
+                DefineApi = ApiLevels.FirstOrDefault(a => a.All(char.IsDigit))
+                            ?? ApiLevels.FirstOrDefault() ?? "34";
+            DefineVariant = "google_apis_playstore";
+            DefineAbi = "x86_64";
+            DefineDisplayName = "";
+            ApplyDeviceDefaults(DefineDevice);
+            DefineName = SuggestDefineName();
+            IsDefining = true;
+        }
+        catch (Exception ex)
+        {
+            IsDefining = false;
+            Fail($"Couldn't open the define form: {ex.Message}");
+        }
     }
 
     [RelayCommand]
@@ -370,25 +378,35 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
     {
         if (row is null || Selected is not { IsHealthy: true }) return;
         Message = "";
-        LoadApiLevels();
+        try
+        {
+            LoadApiLevels();
 
-        var e = row.Emulator;
-        _editingOriginal = e;
-        DefineIsEdit = true; // set first, so setting the device below doesn't reset the fields
+            var e = row.Emulator;
+            _editingOriginal = e;
+            DefineIsEdit = true; // set first, so setting the device below doesn't reset the fields
 
-        var image = SystemImage.FromPath(e.SystemImage);
-        DefineDevice = DeviceProfiles.ById(e.Device) ?? DeviceProfiles.ById("medium_phone") ?? DeviceProfiles.All[0];
-        DefineApi = e.Api ?? image?.ApiLabel ?? "";
-        if (DefineApi is { Length: > 0 } && !ApiLevels.Contains(DefineApi))
-            ApiLevels.Insert(0, DefineApi); // keep the current level selectable even if it isn't in the listing
-        DefineVariant = image?.Variant ?? "google_apis_playstore";
-        DefineAbi = e.Abi ?? image?.Abi ?? "x86_64";
-        DefineName = e.Name;
-        DefineDisplayName = string.Equals(e.DisplayName, e.Name, StringComparison.Ordinal) ? "" : e.DisplayName;
-        DefineRamText = Text(e.Hardware.RamMb);
-        DefineHeapText = Text(e.Hardware.HeapMb);
-        DefineCoresText = Text(e.Hardware.Cores);
-        IsDefining = true;
+            var image = SystemImage.FromPath(e.SystemImage);
+            DefineDevice = DeviceProfiles.ById(e.Device) ?? DeviceProfiles.ById("medium_phone") ?? DeviceProfiles.All[0];
+            DefineApi = e.Api ?? image?.ApiLabel ?? "";
+            if (DefineApi is { Length: > 0 } && !ApiLevels.Contains(DefineApi))
+                ApiLevels.Insert(0, DefineApi); // keep the current level selectable even if it isn't listed
+            DefineVariant = image?.Variant ?? "google_apis_playstore";
+            DefineAbi = e.Abi ?? image?.Abi ?? "x86_64";
+            DefineName = e.Name;
+            DefineDisplayName = string.Equals(e.DisplayName, e.Name, StringComparison.Ordinal) ? "" : e.DisplayName;
+            DefineRamText = Text(e.Hardware.RamMb);
+            DefineHeapText = Text(e.Hardware.HeapMb);
+            DefineCoresText = Text(e.Hardware.Cores);
+            IsDefining = true;
+        }
+        catch (Exception ex)
+        {
+            IsDefining = false;
+            _editingOriginal = null;
+            DefineIsEdit = false;
+            Fail($"Couldn't open the edit form: {ex.Message}");
+        }
     }
 
     // While defining (not editing), the device and API drive the resource defaults and the suggested name.
@@ -428,19 +446,16 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
     }
 
     /// <summary>
-    /// Populate <see cref="ApiLevels"/> from the last SDK listing's system images (newest first) — "what the
-    /// SDK manager returns". A short static list stands in when no listing has been cached yet, so defining
-    /// still works on a machine that hasn't opened the SDK page.
+    /// Populate <see cref="ApiLevels"/> from the levels scraped on the last package fetch (newest first) —
+    /// "what the SDK manager returns", read from a tiny cache rather than re-derived. A short static list
+    /// stands in when nothing's been fetched yet, so defining still works on a machine that hasn't opened
+    /// the SDK page.
     /// </summary>
     void LoadApiLevels()
     {
-        var settings = _services.Settings.Get();
-        var cached = _services.SdkCache.Read(settings.Channel, settings.SdkPathOverride);
-
-        var levels = cached is not null
-            ? cached.Catalog.Find(category: "system-images")
-                .Select(p => p.ApiLabel).Where(a => a is { Length: > 0 }).Select(a => a!).Distinct().ToList()
-            : [];
+        List<string> levels;
+        try { levels = _services.ApiLevels.Read().ToList(); }
+        catch { levels = []; }
         if (levels.Count == 0) levels = [.. FallbackApiLevels];
 
         ApiLevels.Clear();

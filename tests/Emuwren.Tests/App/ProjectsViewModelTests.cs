@@ -340,25 +340,19 @@ public class ProjectsViewModelTests
     }
 
     [Fact]
-    public async Task The_api_dropdown_is_sourced_from_the_last_sdk_listing()
+    public async Task The_api_dropdown_is_sourced_from_the_scraped_level_cache()
     {
         var (vm, store) = Build();
         using var file = new TempFile();
         using (store)
         {
-            // Seed the SDK cache the SDK page writes, with two system images.
-            new Core.Sdk.SdkCatalogCache(new Core.Store.EmuwrenPaths(store.Root)).Write(
-                new Core.Sdk.SdkCatalog(
-                [
-                    new Core.Sdk.SdkPackage("system-images/android-35/google_apis/x86_64", "1", "x"),
-                    new Core.Sdk.SdkPackage("system-images/android-33/google_apis/x86_64", "1", "x"),
-                ]),
-                Core.Settings.SdkChannel.Stable, null, DateTimeOffset.Now);
+            // The cache a package fetch writes (see SdkService.List).
+            new Core.Sdk.ApiLevelStore(new Core.Store.EmuwrenPaths(store.Root)).Write(["35", "33"]);
 
             await OpenProject(vm, file.Path, Project.Empty("acme-web"));
             vm.BeginDefineCommand.Execute(null);
 
-            // Exactly the cached levels, newest first — not the static fallback (which would include 36).
+            // Exactly the cached levels — not the static fallback (which would include 36).
             Assert.Equal(new[] { "35", "33" }, vm.ApiLevels);
         }
     }

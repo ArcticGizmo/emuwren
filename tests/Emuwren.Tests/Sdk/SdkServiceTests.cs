@@ -5,6 +5,7 @@ using Emuwren.Core.Operations;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Sdk;
 using Emuwren.Core.Settings;
+using Emuwren.Core.Store;
 
 namespace Emuwren.Tests.Sdk;
 
@@ -66,6 +67,66 @@ public class SdkServiceTests
          + string.Join("", installed.Select(p => $"  {p}     1.0.0   Something\n"))
          + "Available packages:\n"
          + string.Join("", available.Select(p => $"  {p}     1.0.0   Something\n"));
+
+    [Fact]
+    public void Listing_packages_scrapes_the_system_image_api_levels_into_the_store()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "emuwren-api-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var apiLevels = new ApiLevelStore(new EmuwrenPaths(root));
+            var listing = Listing(
+                installed: [],
+                available:
+                [
+                    "system-images/android-35/google_apis/x86_64",
+                    "system-images/android-33/google_apis/x86_64",
+                    "platforms/android-30", // has an API level but no system image → excluded
+                ]);
+
+            var probe = new FakeFileProbe().WithFile(Exe);
+            var process = new RecordingProcessRunner { Default = new ProcessResult("", [], 0, listing, "") };
+            var settings = new StubSettings(new EmuwrenSettings());
+            var cli = new AndroidCliRunner(process, new AndroidCliLocator(probe), settings, Context);
+            var service = new SdkService(cli, settings, apiLevels: apiLevels);
+
+            service.List();
+
+            // Only system-image levels, newest first — the platform-only 30 doesn't appear.
+            Assert.Equal(new[] { "35", "33" }, apiLevels.Read());
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void A_filtered_listing_does_not_overwrite_the_scraped_levels()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "emuwren-api-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var apiLevels = new ApiLevelStore(new EmuwrenPaths(root));
+            apiLevels.Write(["36", "35", "34"]); // a prior full fetch
+
+            var listing = Listing(installed: [], available: ["system-images/android-33/google_apis/x86_64"]);
+            var probe = new FakeFileProbe().WithFile(Exe);
+            var process = new RecordingProcessRunner { Default = new ProcessResult("", [], 0, listing, "") };
+            var settings = new StubSettings(new EmuwrenSettings());
+            var cli = new AndroidCliRunner(process, new AndroidCliLocator(probe), settings, Context);
+            var service = new SdkService(cli, settings, apiLevels: apiLevels);
+
+            service.List(pattern: "android-33"); // a search, not a full listing
+
+            // The earlier full list survives — a filtered query mustn't shrink it to one.
+            Assert.Equal(new[] { "36", "35", "34" }, apiLevels.Read());
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 
     // --- Listing ---
 
