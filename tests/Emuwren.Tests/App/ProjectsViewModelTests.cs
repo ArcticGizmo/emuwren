@@ -470,6 +470,32 @@ public class ProjectsViewModelTests
     }
 
     [Fact]
+    public async Task Importing_notifies_state_changed_so_the_emulators_list_refreshes()
+    {
+        using var home = new TempAvdHome();
+        using var sdk = new TempSdk();
+        var store = new TempStore();
+        var editor = new FakeEnvironmentEditor().WithPath(@"C:\tools")
+            .WithVariable(EnvironmentService.AndroidHomeVar, sdk.Root);
+        var services = new AppServices(
+            store.Root, new RecordingProcessRunner(), editor, new FakeFileProbe(), avdRoot: home.Root);
+        var vm = new ProjectsViewModel(services, new Navigator());
+        using var file = new TempFile();
+        using (store)
+        {
+            var notified = false;
+            services.StateChanged += () => notified = true;
+
+            await OpenProject(vm, file.Path, Project.Empty("acme-web").WithEmulator(ImageEntry()));
+            await vm.BeginImportCommand.ExecuteAsync(null);
+            await vm.ConfirmImportCommand.ExecuteAsync(null);
+
+            Assert.NotNull(home.Store.Load("acme-web_pixel_7_api34")); // it really created the device…
+            Assert.True(notified);                                     // …and announced the change.
+        }
+    }
+
+    [Fact]
     public async Task Importing_refuses_to_download_before_the_sdk_is_set_up()
     {
         using var home = new TempAvdHome();

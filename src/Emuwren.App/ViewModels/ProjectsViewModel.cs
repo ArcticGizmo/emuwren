@@ -274,7 +274,11 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
             }
 
             if (created > 0)
+            {
                 await AppServices.RunAsync(() => ProjectStore.Write(path, updated));
+                // New AVDs on disk — refresh the Emulators list without a manual Refresh.
+                _services.NotifyStateChanged();
+            }
 
             IsCopying = false;
             Reload();
@@ -692,6 +696,9 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
         finally
         {
             IsBusy = false;
+            // Devices were created and/or packages installed — tell the Emulators list, Home and the nav to
+            // re-read, so the new devices show up without the user having to hit Refresh.
+            _services.NotifyStateChanged();
             Reload();
             Select(itemPath);
         }
