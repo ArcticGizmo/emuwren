@@ -6,16 +6,19 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Emuwren.Core.Emulator;
+using Emuwren.Core.Operations;
 using Emuwren.Core.Projects;
+using Emuwren.Core.Sdk;
 
 namespace Emuwren.App.ViewModels;
 
 /// <summary>
 /// The Projects section: the <c>emuwren.json</c> files Emuwren remembers, each a named set of emulators. You
-/// create a project, copy devices into it (M3), and export it; a teammate imports it (M4). The files are the
-/// projects — this page only remembers where they are (their paths, in the settings store).
+/// create a project, copy devices into it (M3), export it, and import one (M4) — which reconciles it against
+/// the machine, installing missing packages and creating missing devices. The files are the projects — this
+/// page only remembers where they are (their paths, in the settings store).
 /// </summary>
-public partial class ProjectsViewModel : PageViewModel
+public partial class ProjectsViewModel : PageViewModel, IOperationHost
 {
     readonly AppServices _services;
     readonly Navigator _nav;
@@ -273,6 +276,149 @@ public partial class ProjectsViewModel : PageViewModel
 
     static string Devices(int n) => n == 1 ? "1 device" : $"{n} devices";
 
+    // --- Import (reconcile) ---
+    //
+    // Make the machine match the project: install the packages it needs, create the devices it defines. An
+    // existing device that DIFFERS is reported, never overwritten — the npm-install contract, not rm -rf.
+    // Package installs and device creation run behind the shared progress checklist.
+
+    /// <summary>Raised so the shell shows an import's progress checklist in its own window.</summary>
+    public event Action<OperationProgressViewModel>? OperationStarted;
+
+    [ObservableProperty] private bool _isImporting;
+
+    /// <summary>The reconcile preview shown before an import runs, or null.</summary>
+    [ObservableProperty] private ImportPreviewViewModel? _importPreview;
+
+    (ProjectItemViewModel Item, ReconcilePlan Plan)? _pendingImport;
+
+    [RelayCommand]
+    private async Task BeginImportAsync()
+    {
+        if (Selected is not { Project: { } project, IsHealthy: true } item)
+        {
+            Fail("Select a project to import.");
+            return;
+        }
+
+        Message = "";
+        // Machine state, read off disk — no adb, no CLI.
+        var installed = await AppServices.RunAsync(InstalledPackages);
+        var existing = await AppServices.RunAsync(() => _services.Emulators.Store.List());
+        var plan = ProjectReconciler.Plan(project, installed, existing);
+
+        _pendingImport = (item, plan);
+        ImportPreview = new ImportPreviewViewModel(plan);
+        IsImporting = true;
+    }
+
+    [RelayCommand]
+    private void CancelImport()
+    {
+        IsImporting = false;
+        ImportPreview = null;
+        _pendingImport = null;
+    }
+
+    [RelayCommand]
+    private async Task ConfirmImportAsync()
+    {
+        if (_pendingImport is not { } pending || pending.Item.Project is not { } project) return;
+
+        var installPaths = pending.Plan.PackagesToInstall;
+        var toCreate = pending.Plan.ToCreate;
+
+        // Creating a device is pure disk, but installing packages needs the CLI — which is only there once
+        // the SDK is set up. Don't start an import that can't download what it needs.
+        if (installPaths.Count > 0 && !_services.PlatformToolsAndEmulatorInstalled)
+        {
+            Fail("Importing needs to download packages, but the SDK isn't set up yet — finish setup on Home first.");
+            return;
+        }
+
+        var itemPath = pending.Item.Path;
+        IsImporting = false;
+        ImportPreview = null;
+        _pendingImport = null;
+
+        var modal = new OperationProgressViewModel($"Importing “{project.Name}”");
+        var steps = new List<OperationStep>();
+        if (installPaths.Count > 0) steps.AddRange(SdkService.PlanInstall(installPaths));
+        foreach (var e in toCreate) steps.Add(new OperationStep(CreateStepId(e.PhysicalName), $"Create {e.PhysicalName}"));
+        modal.Load(steps);
+        OperationStarted?.Invoke(modal);
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<OperationStepProgress>(modal.Apply);
+            var ok = true;
+            var failures = new List<string>();
+
+            if (installPaths.Count > 0)
+            {
+                var result = await AppServices.RunAsync(() => _services.Sdk.Install(installPaths, progress));
+                if (!result.Succeeded) { ok = false; failures.Add(result.Message); }
+            }
+
+            var materializer = new ProjectMaterializer(_services.Emulators.Store);
+            var created = 0;
+            foreach (var e in toCreate)
+            {
+                var id = CreateStepId(e.PhysicalName);
+                modal.Apply(new OperationStepProgress(id, OperationStepState.Running));
+                try
+                {
+                    await AppServices.RunAsync(() => materializer.Create(project, e.Emulator));
+                    modal.Apply(new OperationStepProgress(id, OperationStepState.Done));
+                    created++;
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    failures.Add($"{e.PhysicalName} — {ex.Message}");
+                    modal.Apply(new OperationStepProgress(id, OperationStepState.Error) { Detail = ex.Message });
+                }
+            }
+
+            var summary = ok
+                ? $"Imported “{project.Name}” — {Devices(created)} ready."
+                : $"Imported “{project.Name}” with problems: {string.Join("; ", failures)}";
+            modal.Finish(summary, ok ? OperationStepState.Done : OperationStepState.Warning);
+            if (ok) Note(summary); else Fail(summary);
+        }
+        finally
+        {
+            IsBusy = false;
+            Reload();
+            Select(itemPath);
+        }
+    }
+
+    static string CreateStepId(string physicalName) => "avd:create:" + physicalName;
+
+    /// <summary>
+    /// The package paths already present on disk — installed system images, and the platforms under the SDK
+    /// root. Enough to answer "does this project's recipe need anything downloaded?" without a network call.
+    /// </summary>
+    IReadOnlySet<string> InstalledPackages()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var image in _services.Emulators.SystemImages())
+            set.Add(image.Path);
+
+        if (_services.Tools.SdkRoot is { Length: > 0 } root)
+        {
+            var platforms = System.IO.Path.Combine(root, "platforms");
+            if (System.IO.Directory.Exists(platforms))
+                foreach (var dir in System.IO.Directory.GetDirectories(platforms))
+                    set.Add("platforms/" + System.IO.Path.GetFileName(dir));
+        }
+
+        return set;
+    }
+
     // --- Plumbing ---
 
     /// <summary>Add a path to the remembered list, normalised and de-duplicated.</summary>
@@ -380,4 +526,36 @@ public sealed partial class AvailableAvdViewModel(AvdInfo avd) : ObservableObjec
     public string Summary => Avd.Summary;
 
     [ObservableProperty] private bool _isChecked;
+}
+
+/// <summary>
+/// The reconcile preview shown before an import: what would be downloaded, what would be created, what
+/// already matches, and what differs (and so is left for the user to sort out).
+/// </summary>
+public sealed class ImportPreviewViewModel
+{
+    public ImportPreviewViewModel(ReconcilePlan plan)
+    {
+        Install = plan.PackagesToInstall;
+        Create = plan.ToCreate.Select(e => e.PhysicalName).ToList();
+        Differs = plan.Divergent.Select(e => $"{e.PhysicalName} — {e.Difference}").ToList();
+        MatchCount = plan.MatchCount;
+        HasWork = plan.HasWork;
+    }
+
+    public IReadOnlyList<string> Install { get; }
+    public IReadOnlyList<string> Create { get; }
+    public IReadOnlyList<string> Differs { get; }
+    public int MatchCount { get; }
+    public bool HasWork { get; }
+
+    public bool HasInstall => Install.Count > 0;
+    public bool HasCreate => Create.Count > 0;
+    public bool HasDiffers => Differs.Count > 0;
+    public bool HasMatch => MatchCount > 0;
+    public bool ShowNothingToDo => !HasWork;
+
+    public string MatchLine => MatchCount == 1
+        ? "1 device already matches — nothing to do"
+        : $"{MatchCount} devices already match — nothing to do";
 }

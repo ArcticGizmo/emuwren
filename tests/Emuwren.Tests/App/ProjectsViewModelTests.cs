@@ -1,26 +1,63 @@
 using Emuwren.App;
 using Emuwren.App.ViewModels;
+using Emuwren.Core.Emulator;
+using Emuwren.Core.Env;
 using Emuwren.Core.Projects;
 using Emuwren.Tests.Emulator;
 
 namespace Emuwren.Tests.App;
 
 /// <summary>
-/// The Projects page: create / open / export / forget / copy-in, all against real temp files and a fake
-/// environment. The file pickers are stubbed to known paths so no dialog opens.
+/// The Projects page: create / open / export / forget / copy-in / import, all against real temp files and a
+/// fake environment. The file pickers are stubbed to known paths so no dialog opens.
 /// </summary>
 public class ProjectsViewModelTests
 {
-    static (ProjectsViewModel Vm, TempStore Store) Build(TempAvdHome? home = null)
+    static (ProjectsViewModel Vm, TempStore Store) Build(TempAvdHome? home = null, string? sdkRoot = null)
     {
         var store = new TempStore();
+        var editor = new FakeEnvironmentEditor().WithPath(@"C:\tools");
+        if (sdkRoot is not null) editor.WithVariable(EnvironmentService.AndroidHomeVar, sdkRoot);
+
         var services = new AppServices(
             store.Root,
             new RecordingProcessRunner(),
-            new FakeEnvironmentEditor().WithPath(@"C:\tools"),
+            editor,
             new FakeFileProbe(),
             avdRoot: home?.Root);
         return (new ProjectsViewModel(services, new Navigator()), store);
+    }
+
+    const string ImagePath = "system-images/android-34/google_apis_playstore/x86_64";
+
+    /// <summary>A project emulator backed by <see cref="ImagePath"/> and android-34.</summary>
+    static ProjectEmulator ImageEntry(string name = "pixel_7_api34")
+        => new(name, "Pixel 7", "medium_phone", ImagePath, "34", "x86_64",
+            PlayStore: true, Hardware: new AvdHardware(2048, 256, 4, 1080, 2400, 420, "auto", false),
+            Packages: [ImagePath, "platforms/android-34"]);
+
+    /// <summary>A throwaway SDK root with the image and platform above installed on disk.</summary>
+    sealed class TempSdk : IDisposable
+    {
+        public string Root { get; } = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "emuwren-sdk-" + Guid.NewGuid().ToString("N"));
+
+        public TempSdk(bool withImage = true, bool withPlatform = true)
+        {
+            if (withImage)
+            {
+                var dir = System.IO.Path.Combine(Root, "system-images", "android-34", "google_apis_playstore", "x86_64");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(System.IO.Path.Combine(dir, "source.properties"), "Pkg.Revision=1");
+            }
+            if (withPlatform)
+                Directory.CreateDirectory(System.IO.Path.Combine(Root, "platforms", "android-34"));
+        }
+
+        public void Dispose()
+        {
+            try { if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true); } catch { }
+        }
     }
 
     /// <summary>A throwaway project-file path; deleted on dispose.</summary>
@@ -228,6 +265,82 @@ public class ProjectsViewModelTests
             Assert.Contains("already exists", vm.Message);
             // Still exactly one emulator recorded.
             Assert.Single(ProjectStore.Read(file.Path)!.Emulators);
+        }
+    }
+
+    // --- Import / reconcile (M4) ---
+
+    static async Task OpenProject(ProjectsViewModel vm, string path, Project project)
+    {
+        ProjectStore.Write(path, project);
+        vm.PickOpenFile = () => Task.FromResult<string?>(path);
+        vm.IsActive = true;
+        await vm.OpenCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Importing_creates_missing_devices_when_their_packages_are_present()
+    {
+        using var home = new TempAvdHome();
+        using var sdk = new TempSdk(); // image + platform already installed
+        var (vm, store) = Build(home, sdk.Root);
+        using var file = new TempFile();
+        using (store)
+        {
+            await OpenProject(vm, file.Path, Project.Empty("acme-web").WithEmulator(ImageEntry()));
+
+            await vm.BeginImportCommand.ExecuteAsync(null);
+            Assert.True(vm.IsImporting);
+            Assert.Empty(vm.ImportPreview!.Install);   // nothing to download
+            Assert.Single(vm.ImportPreview.Create);
+
+            await vm.ConfirmImportCommand.ExecuteAsync(null);
+
+            Assert.NotNull(home.Store.Load("acme-web_pixel_7_api34"));
+            Assert.False(vm.MessageIsError);
+        }
+    }
+
+    [Fact]
+    public async Task Importing_leaves_a_matching_device_alone()
+    {
+        using var home = new TempAvdHome();
+        using var sdk = new TempSdk();
+        var (vm, store) = Build(home, sdk.Root);
+        using var file = new TempFile();
+        using (store)
+        {
+            var project = Project.Empty("acme-web").WithEmulator(ImageEntry());
+            // The device already exists and matches the recipe.
+            new ProjectMaterializer(home.Store).Create(project, project.Emulators[0]);
+
+            await OpenProject(vm, file.Path, project);
+            await vm.BeginImportCommand.ExecuteAsync(null);
+
+            Assert.False(vm.ImportPreview!.HasWork);   // nothing to install, nothing to create
+            Assert.Empty(vm.ImportPreview.Create);
+            Assert.Equal(1, vm.ImportPreview.MatchCount);
+        }
+    }
+
+    [Fact]
+    public async Task Importing_refuses_to_download_before_the_sdk_is_set_up()
+    {
+        using var home = new TempAvdHome();
+        // No SDK root → the image isn't installed → a download is required, but nothing can download it.
+        var (vm, store) = Build(home);
+        using var file = new TempFile();
+        using (store)
+        {
+            await OpenProject(vm, file.Path, Project.Empty("acme-web").WithEmulator(ImageEntry()));
+
+            await vm.BeginImportCommand.ExecuteAsync(null);
+            Assert.True(vm.ImportPreview!.HasInstall);
+
+            await vm.ConfirmImportCommand.ExecuteAsync(null);
+
+            Assert.True(vm.MessageIsError);
+            Assert.Null(home.Store.Load("acme-web_pixel_7_api34")); // nothing created
         }
     }
 
