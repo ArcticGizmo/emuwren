@@ -7,18 +7,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [v0.2.0] - 2026-08-04
+
 ### Added
 
-- **Projects** — a new section that captures the set of emulators a codebase needs in an `emuwren.json` you
-  commit to the repo. **Define** an emulator for any API level — the API list comes from the SDK manager's
-  catalogue, and you don't need the system image installed, so a whole project can be authored before
-  downloading anything — or **copy in** devices you already have (each becomes a fresh `<project>_<name>`
-  AVD, your originals untouched). Definitions can be **edited or removed** in place. **Export** the file, and
-  a teammate can **import** it: Emuwren reconciles the project
-  against their machine — installing the missing SDK packages and creating the missing devices behind the
-  progress checklist — while a device they've already tuned that *differs* is reported, never overwritten.
-  Every device in the Emulators list now shows a chip for the project it belongs to. See
-  [docs/projects-plan.md](docs/projects-plan.md) and [docs/projects-design.html](docs/projects-design.html).
+- **Projects** — the set of emulators a codebase needs, saved to an `emuwren.json` you commit to the repo.
+- **Define an emulator for any API level** — you don't need the system image installed first, so a whole
+  project can be authored before downloading anything.
+- **Copy in devices you already have** — each becomes a prefixed `<project>_<name>` AVD, your originals
+  left alone.
+- **Import a project** — installs the missing SDK packages and creates the devices, behind the usual
+  progress checklist. A device you've already tuned that *differs* is flagged, never overwritten.
+- **Edit or remove emulator definitions**, the API list pulled from the SDK manager's catalogue.
+- **Every device wears its project** — a chip in the Emulators list says which one it's from.
 
 ---
 
