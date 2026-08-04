@@ -37,11 +37,16 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection))]
+    [NotifyPropertyChangedFor(nameof(ShowSelectPrompt))]
     private ProjectItemViewModel? _selected;
 
     public bool HasSelection => Selected is not null;
 
     public bool HasProjects => Projects.Count > 0;
+
+    /// <summary>Show the "pick a project" hint only when there are projects but none is selected — otherwise
+    /// it would sit in the same panel behind the selected project's detail.</summary>
+    public bool ShowSelectPrompt => HasProjects && !HasSelection;
 
     // --- New-project inline form ---
 
@@ -74,6 +79,7 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
             Projects.Add(ProjectItemViewModel.Load(path));
 
         OnPropertyChanged(nameof(HasProjects));
+        OnPropertyChanged(nameof(ShowSelectPrompt));
         NavCount = Projects.Count;
 
         Selected = previous is not null

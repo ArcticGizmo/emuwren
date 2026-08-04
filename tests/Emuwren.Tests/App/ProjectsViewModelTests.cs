@@ -166,6 +166,24 @@ public class ProjectsViewModelTests
     }
 
     [Fact]
+    public async Task The_select_prompt_hides_once_a_project_is_selected()
+    {
+        // Guards against the hint rendering in the same panel behind the selected project's detail.
+        var (vm, store) = Build();
+        using var file = new TempFile();
+        using (store)
+        {
+            ProjectStore.Write(file.Path, Project.Empty("acme-web"));
+            vm.PickOpenFile = () => Task.FromResult<string?>(file.Path);
+            Activate(vm);
+            await vm.OpenCommand.ExecuteAsync(null);
+
+            Assert.True(vm.HasSelection);
+            Assert.False(vm.ShowSelectPrompt);
+        }
+    }
+
+    [Fact]
     public async Task Opening_a_non_project_file_reports_an_error()
     {
         var (vm, store) = Build();

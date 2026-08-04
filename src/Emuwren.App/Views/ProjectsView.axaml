@@ -84,7 +84,7 @@
 
                     <!-- Projects exist, none picked -->
                     <TextBlock Classes="help" Margin="18" VerticalAlignment="Top"
-                               IsVisible="{Binding HasProjects}"
+                               IsVisible="{Binding ShowSelectPrompt}"
                                Text="Select a project." />
 
                     <Grid IsVisible="{Binding HasSelection}" RowDefinitions="Auto,*" Margin="20,18">
