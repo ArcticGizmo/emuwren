@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             xmlns:emu="clr-namespace:Emuwren.Core.Emulator;assembly=Emuwren.Core"
              x:Class="Emuwren.App.Views.ProjectsView"
              x:DataType="vm:ProjectsViewModel">
 
@@ -90,7 +91,7 @@
                     <Grid IsVisible="{Binding HasSelection}" RowDefinitions="Auto,*" Margin="20,18">
 
                         <!-- Title + actions -->
-                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="10">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
                             <StackPanel Grid.Column="0" Spacing="3">
                                 <TextBlock Text="{Binding Selected.Name}" Classes="pagetitle" FontSize="18" />
                                 <SelectableTextBlock Text="{Binding Selected.PathDisplay}" Classes="mono"
@@ -101,15 +102,10 @@
                                     IsEnabled="{Binding Selected.IsHealthy}"
                                     ToolTip.Tip="Install what's missing and create this project's devices"
                                     Command="{Binding BeginImportCommand}" />
-                            <Button Grid.Column="2" Classes="secondary" Content="Copy in device…"
-                                    VerticalAlignment="Top"
-                                    IsEnabled="{Binding Selected.IsHealthy}"
-                                    ToolTip.Tip="Copy a device you already have into this project"
-                                    Command="{Binding BeginCopyInCommand}" />
-                            <Button Grid.Column="3" Classes="secondary" Content="Export"
+                            <Button Grid.Column="2" Classes="secondary" Content="Export"
                                     VerticalAlignment="Top" IsEnabled="{Binding Selected.IsHealthy}"
                                     Command="{Binding ExportCommand}" />
-                            <Button Grid.Column="4" Classes="danger" Content="Remove"
+                            <Button Grid.Column="3" Classes="danger" Content="Remove"
                                     VerticalAlignment="Top"
                                     ToolTip.Tip="Remove from this list — the emuwren.json on disk is left alone"
                                     Command="{Binding ForgetCommand}" CommandParameter="{Binding Selected}" />
@@ -123,6 +119,81 @@
                                         Background="#1AF87171" CornerRadius="8" Padding="14,12"
                                         BorderBrush="{StaticResource DangerBrush}" BorderThickness="1">
                                     <TextBlock Classes="field" TextWrapping="Wrap" Text="{Binding Selected.Subtitle}" />
+                                </Border>
+
+                                <!-- Define form: author an emulator for any API, installed or not. Writes a
+                                     recipe into the file only — no AVD, no download until import. -->
+                                <Border IsVisible="{Binding IsDefining}"
+                                        Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="14,12"
+                                        BorderBrush="{StaticResource AccentBrush}" BorderThickness="1">
+                                    <StackPanel Spacing="12">
+                                        <TextBlock Classes="field" FontWeight="SemiBold"
+                                                   Text="Define an emulator" />
+                                        <TextBlock Classes="help" TextWrapping="Wrap"
+                                                   Text="For any API level — you don't need the system image installed. It's recorded in the project; importing downloads and creates it." />
+
+                                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                                              ColumnSpacing="14" RowSpacing="10">
+                                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                                                <TextBlock Classes="field" Text="Device" />
+                                                <ComboBox ItemsSource="{Binding DeviceProfilesList}"
+                                                          SelectedItem="{Binding DefineDevice}"
+                                                          HorizontalAlignment="Stretch">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate x:DataType="emu:DeviceProfile">
+                                                            <TextBlock Text="{Binding DisplayName}" />
+                                                        </DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+                                                <TextBlock Classes="field" Text="API level" />
+                                                <TextBox Text="{Binding DefineApi}" PlaceholderText="e.g. 34" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+                                                <TextBlock Classes="field" Text="Image type" />
+                                                <ComboBox ItemsSource="{Binding Variants}"
+                                                          SelectedItem="{Binding DefineVariant}"
+                                                          HorizontalAlignment="Stretch" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+                                                <TextBlock Classes="field" Text="ABI" />
+                                                <ComboBox ItemsSource="{Binding Abis}"
+                                                          SelectedItem="{Binding DefineAbi}"
+                                                          HorizontalAlignment="Stretch" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4">
+                                                <TextBlock Classes="field" Text="Name" />
+                                                <TextBox Text="{Binding DefineName}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4">
+                                                <TextBlock Classes="field" Text="Display name (optional)" />
+                                                <TextBox Text="{Binding DefineDisplayName}" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="14">
+                                            <StackPanel Grid.Column="0" Spacing="4">
+                                                <TextBlock Classes="field" Text="RAM (MB)" />
+                                                <TextBox Text="{Binding DefineRamText}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Spacing="4">
+                                                <TextBlock Classes="field" Text="VM heap (MB)" />
+                                                <TextBox Text="{Binding DefineHeapText}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Spacing="4">
+                                                <TextBlock Classes="field" Text="CPU cores" />
+                                                <TextBox Text="{Binding DefineCoresText}" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <Button Classes="primary" Content="Add to project"
+                                                    Command="{Binding ConfirmDefineCommand}" />
+                                            <Button Classes="secondary" Content="Cancel"
+                                                    Command="{Binding CancelDefineCommand}" />
+                                        </StackPanel>
+                                    </StackPanel>
                                 </Border>
 
                                 <!-- Copy-in picker: choose devices you already have; each becomes a fresh
@@ -231,22 +302,26 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Empty project: the primary action is to copy a device in. -->
-                                <Border IsVisible="{Binding Selected.IsEmpty}"
-                                        Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="14,12"
-                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                    <StackPanel Spacing="10">
-                                        <TextBlock Classes="help" TextWrapping="Wrap"
-                                                   Text="This project has no emulators yet. Copy in devices you already have, then export the file for your team." />
-                                        <Button Classes="secondary" Content="Copy in a device…"
-                                                HorizontalAlignment="Left"
-                                                Command="{Binding BeginCopyInCommand}" />
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Emulators in the project -->
+                                <!-- Emulators in the project: the two ways to add one, then the list (or a
+                                     hint when there's nothing yet). -->
                                 <StackPanel Spacing="10" IsVisible="{Binding Selected.IsHealthy}">
-                                    <TextBlock Classes="phead" Text="EMULATORS" />
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                        <TextBlock Grid.Column="0" Classes="phead" Text="EMULATORS"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" Classes="secondary" Content="Define emulator…"
+                                                Padding="10,5" FontSize="12"
+                                                ToolTip.Tip="Author an emulator for any API — no download needed"
+                                                Command="{Binding BeginDefineCommand}" />
+                                        <Button Grid.Column="2" Classes="secondary" Content="Copy in device…"
+                                                Padding="10,5" FontSize="12"
+                                                ToolTip.Tip="Copy a device you already have into this project"
+                                                Command="{Binding BeginCopyInCommand}" />
+                                    </Grid>
+
+                                    <TextBlock Classes="help" TextWrapping="Wrap"
+                                               IsVisible="{Binding Selected.IsEmpty}"
+                                               Text="No emulators yet. Define one for any API level, or copy in a device you already have — then export the file for your team." />
+
                                     <ItemsControl ItemsSource="{Binding Selected.Emulators}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:ProjectEmulatorRowViewModel">

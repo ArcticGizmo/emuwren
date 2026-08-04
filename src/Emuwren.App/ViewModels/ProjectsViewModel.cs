@@ -282,6 +282,141 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
 
     static string Devices(int n) => n == 1 ? "1 device" : $"{n} devices";
 
+    // --- Define an emulator (no AVD, no download) ---
+    //
+    // Author a device from scratch — a form factor plus a system image spec — for an API you may not have
+    // installed. It writes a recipe into the project file only; import creates and downloads it later.
+
+    /// <summary>The curated form factors, shared with the create-AVD form.</summary>
+    public IReadOnlyList<DeviceProfile> DeviceProfilesList { get; } = DeviceProfiles.All;
+
+    /// <summary>The image flavours offered when defining — the ones Emuwren has a display name for.</summary>
+    public IReadOnlyList<string> Variants { get; } =
+        ["google_apis_playstore", "google_apis", "default", "android-tv", "android-wear", "android-automotive"];
+
+    public IReadOnlyList<string> Abis { get; } = ["x86_64", "arm64-v8a", "x86", "armeabi-v7a"];
+
+    [ObservableProperty] private bool _isDefining;
+    [ObservableProperty] private DeviceProfile? _defineDevice;
+    [ObservableProperty] private string _defineApi = "";
+    [ObservableProperty] private string _defineVariant = "google_apis_playstore";
+    [ObservableProperty] private string _defineAbi = "x86_64";
+    [ObservableProperty] private string _defineName = "";
+    [ObservableProperty] private string _defineDisplayName = "";
+    [ObservableProperty] private string _defineRamText = "";
+    [ObservableProperty] private string _defineHeapText = "";
+    [ObservableProperty] private string _defineCoresText = "";
+
+    [RelayCommand]
+    private void BeginDefine()
+    {
+        if (Selected is not { IsHealthy: true }) return;
+        Message = "";
+
+        DefineDevice ??= DeviceProfiles.ById("medium_phone") ?? DeviceProfiles.All[0];
+        if (DefineApi.Length == 0) DefineApi = "34";
+        // Prefill resources + name from the chosen device.
+        ApplyDeviceDefaults(DefineDevice);
+        IsDefining = true;
+    }
+
+    partial void OnDefineDeviceChanged(DeviceProfile? value) => ApplyDeviceDefaults(value);
+
+    void ApplyDeviceDefaults(DeviceProfile? device)
+    {
+        if (device is null) return;
+        DefineRamText = device.RamMb.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        DefineHeapText = device.HeapMb.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        DefineCoresText = device.Cores.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        DefineName = SuggestDefineName();
+    }
+
+    string SuggestDefineName()
+    {
+        var device = DefineDevice?.Id ?? "device";
+        var api = DefineApi is { Length: > 0 } a ? "_api" + a : "";
+        return device + api;
+    }
+
+    [RelayCommand]
+    private void CancelDefine() => IsDefining = false;
+
+    [RelayCommand]
+    private async Task ConfirmDefineAsync()
+    {
+        if (Selected is not { Project: { } project, Path: var path }) return;
+        if (DefineDevice is not { } device) { Fail("Pick a device to base it on."); return; }
+
+        var name = DefineName.Trim();
+        if (!ProjectNames.IsValid(name))
+        {
+            Fail($"“{name}” can't be an emulator name — use only letters, digits, dots, underscores and hyphens.");
+            return;
+        }
+
+        var api = DefineApi.Trim();
+        if (api.Length == 0 || api.Any(char.IsWhiteSpace))
+        {
+            Fail("Enter an API level — a number like 34, or a codename.");
+            return;
+        }
+
+        var image = SystemImage.FromPath($"system-images/android-{api}/{DefineVariant}/{DefineAbi}");
+        if (image is null)
+        {
+            Fail("Couldn't form a system image from those parts — check the API level.");
+            return;
+        }
+
+        AvdHardware hardware;
+        try
+        {
+            hardware = new AvdHardware(
+                RamMb: Number(DefineRamText, device.RamMb, "RAM"),
+                HeapMb: Number(DefineHeapText, device.HeapMb, "the VM heap"),
+                Cores: Number(DefineCoresText, device.Cores, "the core count"),
+                ScreenWidth: device.Width,
+                ScreenHeight: device.Height,
+                Density: device.Density,
+                GpuMode: "auto",
+                ColdBoot: false);
+            hardware.Validate();
+        }
+        catch (ArgumentException ex)
+        {
+            Fail(ex.Message);
+            return;
+        }
+
+        var replacing = project.Contains(name);
+        var entry = ProjectBuilder.Define(device, image, name, DefineDisplayName.Trim(), hardware);
+
+        try
+        {
+            await AppServices.RunAsync(() => ProjectStore.Write(path, project.WithEmulator(entry)));
+            IsDefining = false;
+            Reload();
+            Select(path);
+            Note(replacing
+                ? $"Updated “{name}” in “{project.Name}”."
+                : $"Added “{name}” to “{project.Name}”. Import to download and create it.");
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't save the emulator: {ex.Message}");
+        }
+    }
+
+    /// <summary>Parse a resource field: blank falls back to the device default; gibberish is a legible error.</summary>
+    static int Number(string text, int fallback, string what)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return fallback;
+        if (int.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var value))
+            return value;
+        throw new ArgumentException($"“{text.Trim()}” isn't a number for {what}.");
+    }
+
     // --- Import (reconcile) ---
     //
     // Make the machine match the project: install the packages it needs, create the devices it defines. An

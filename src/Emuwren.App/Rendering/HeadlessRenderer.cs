@@ -86,6 +86,11 @@ internal static class HeadlessRenderer
                             projects.Projects.Add(ProjectItemViewModel.Load(projectPath));
                             projects.Selected = projects.Projects[0];
                             Capture(vm, Path.Combine(outDir, "main_projects_detail.png"));
+
+                            // The "define an emulator" form — BeginDefine only sets state, no I/O.
+                            projects.BeginDefineCommand.Execute(null);
+                            Capture(vm, Path.Combine(outDir, "main_projects_define.png"));
+                            projects.CancelDefineCommand.Execute(null);
                         }
                         finally
                         {

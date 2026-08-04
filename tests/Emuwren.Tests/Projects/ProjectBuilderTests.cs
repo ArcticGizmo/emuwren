@@ -72,4 +72,37 @@ public class ProjectBuilderTests
         Assert.Empty(e.Packages);
         Assert.Equal("something-odd", e.SystemImage);
     }
+
+    [Fact]
+    public void Define_builds_a_recipe_from_a_device_and_an_image_spec()
+    {
+        var device = DeviceProfiles.ById("medium_phone")!;
+        var image = SystemImage.FromPath("system-images/android-35/google_apis/arm64-v8a")!;
+        var hardware = new AvdHardware(4096, 512, 8, 1080, 2400, 420, "host", ColdBoot: false);
+
+        var e = ProjectBuilder.Define(device, image, "pixel_api35", "Pixel · API 35", hardware);
+
+        Assert.Equal("pixel_api35", e.Name);
+        Assert.Equal("Pixel · API 35", e.DisplayName);
+        Assert.Equal("medium_phone", e.Device);
+        Assert.Equal("system-images/android-35/google_apis/arm64-v8a", e.SystemImage);
+        Assert.Equal("35", e.Api);
+        Assert.Equal("arm64-v8a", e.Abi);
+        Assert.Equal(4096, e.Hardware.RamMb);
+        Assert.Equal(
+            new[] { "system-images/android-35/google_apis/arm64-v8a", "platforms/android-35" },
+            e.Packages);
+    }
+
+    [Fact]
+    public void Define_falls_back_to_the_name_when_no_display_name_is_given()
+    {
+        var device = DeviceProfiles.ById("medium_phone")!;
+        var image = SystemImage.FromPath("system-images/android-35/default/x86_64")!;
+
+        var e = ProjectBuilder.Define(device, image, "pixel_api35", "",
+            new AvdHardware(2048, 256, 4, 1080, 2400, 420, "auto", false));
+
+        Assert.Equal("pixel_api35", e.DisplayName);
+    }
 }

@@ -21,13 +21,6 @@ public static class ProjectBuilder
     {
         var image = SystemImage.FromPath(avd.SystemImage);
 
-        var packages = new List<string>();
-        if (image is not null)
-        {
-            packages.Add(image.Path);                  // system-images/android-34/google_apis/x86_64
-            packages.Add("platforms/" + image.Target); // platforms/android-34
-        }
-
         return new ProjectEmulator(
             Name: LogicalName(avd.Name, projectName),
             DisplayName: avd.DisplayName,
@@ -38,8 +31,30 @@ public static class ProjectBuilder
             Abi: avd.Abi ?? image?.Abi,
             PlayStore: avd.PlayStore,
             Hardware: avd.Hardware,
-            Packages: packages);
+            Packages: RequiredPackages(image));
     }
+
+    /// <summary>
+    /// Build an entry from scratch — a device profile plus a system image spec — <b>without</b> any AVD on
+    /// disk or the image installed. This is how a project is authored for API levels you don't have yet: the
+    /// recipe records what's wanted, and import (M4) downloads and creates it later.
+    /// </summary>
+    public static ProjectEmulator Define(
+        DeviceProfile device, SystemImage image, string name, string? displayName, AvdHardware hardware) =>
+        new(
+            Name: name,
+            DisplayName: displayName is { Length: > 0 } d ? d : name,
+            Device: device.Id,
+            SystemImage: image.Path,
+            Api: image.ApiLabel,
+            Abi: image.Abi,
+            PlayStore: image.PlayStore,
+            Hardware: hardware,
+            Packages: RequiredPackages(image));
+
+    /// <summary>The device-specific packages: the system image itself and the platform for its API level.</summary>
+    static IReadOnlyList<string> RequiredPackages(SystemImage? image) =>
+        image is null ? [] : [image.Path, "platforms/" + image.Target];
 
     /// <summary>The AVD name with a leading <c>&lt;project&gt;_</c> removed if present, else unchanged.</summary>
     static string LogicalName(string avdName, string projectName)

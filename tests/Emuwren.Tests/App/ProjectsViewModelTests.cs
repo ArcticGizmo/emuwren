@@ -286,6 +286,59 @@ public class ProjectsViewModelTests
         }
     }
 
+    // --- Define an emulator (no AVD, no download) ---
+
+    [Fact]
+    public async Task Defining_an_emulator_adds_a_recipe_without_creating_an_avd_or_downloading()
+    {
+        using var home = new TempAvdHome();
+        // No SDK root: nothing installed, no CLI reachable — defining must still work.
+        var (vm, store) = Build(home);
+        using var file = new TempFile();
+        using (store)
+        {
+            await OpenProject(vm, file.Path, Project.Empty("acme-web"));
+
+            vm.BeginDefineCommand.Execute(null); // sets device + api defaults
+            vm.DefineApi = "35";                 // an API we don't have
+            vm.DefineVariant = "google_apis";
+            vm.DefineAbi = "x86_64";
+            vm.DefineName = "pixel_api35";
+            await vm.ConfirmDefineCommand.ExecuteAsync(null);
+
+            // Recorded in the file…
+            var onDisk = ProjectStore.Read(file.Path)!;
+            var entry = Assert.Single(onDisk.Emulators);
+            Assert.Equal("pixel_api35", entry.Name);
+            Assert.Equal("system-images/android-35/google_apis/x86_64", entry.SystemImage);
+            Assert.Contains("platforms/android-35", entry.Packages);
+
+            // …but nothing was created on disk and nothing downloaded.
+            Assert.Empty(home.Store.List());
+            Assert.False(vm.MessageIsError);
+        }
+    }
+
+    [Fact]
+    public async Task Defining_with_a_bad_api_fails_and_adds_nothing()
+    {
+        using var home = new TempAvdHome();
+        var (vm, store) = Build(home);
+        using var file = new TempFile();
+        using (store)
+        {
+            await OpenProject(vm, file.Path, Project.Empty("acme-web"));
+
+            vm.BeginDefineCommand.Execute(null);
+            vm.DefineApi = "not an api";
+            vm.DefineName = "x";
+            await vm.ConfirmDefineCommand.ExecuteAsync(null);
+
+            Assert.True(vm.MessageIsError);
+            Assert.Empty(ProjectStore.Read(file.Path)!.Emulators);
+        }
+    }
+
     // --- Import / reconcile (M4) ---
 
     static async Task OpenProject(ProjectsViewModel vm, string path, Project project)
