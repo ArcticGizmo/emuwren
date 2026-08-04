@@ -66,6 +66,18 @@ public sealed record AvdHardware(
     }
 
     /// <summary>
+    /// The config.ini keys and values this hardware sets, as a dictionary — the same keys
+    /// <see cref="ApplyTo"/> would write, extracted for callers that build a config from scratch (a project
+    /// AVD materialised from a recipe). Only the keys with a value are present, mirroring <see cref="ApplyTo"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ToConfigKeys()
+    {
+        var ini = IniFile.Empty();
+        ApplyTo(ini);
+        return ini.Keys.ToDictionary(k => k, k => ini.Get(k) ?? "", StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Throws with a user-facing message if a value can't work. The bounds are sanity checks, not the
     /// emulator's real limits — the point is to catch a slipped digit before it produces an AVD that
     /// won't boot and gives no clue why.

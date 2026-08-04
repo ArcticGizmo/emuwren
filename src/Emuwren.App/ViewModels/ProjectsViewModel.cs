@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Emuwren.Core.Emulator;
 using Emuwren.Core.Projects;
 
 namespace Emuwren.App.ViewModels;
@@ -184,6 +185,94 @@ public partial class ProjectsViewModel : PageViewModel
     [RelayCommand]
     private void GoToEmulators() => _nav.GoToEmulators();
 
+    // --- Copy devices into the project ---
+    //
+    // The M3 authoring flow: pick devices you already have and copy them in. Each becomes a fresh
+    // <project>_<name> AVD (see ProjectMaterializer) — your originals are untouched — and its recipe is added
+    // to the project file. Pure disk read + write; no adb, nothing that could start a server.
+
+    [ObservableProperty] private bool _isCopying;
+    [ObservableProperty] private bool _isBusy;
+
+    /// <summary>The devices on disk you can copy in — checked ones get copied.</summary>
+    public ObservableCollection<AvailableAvdViewModel> AvailableAvds { get; } = [];
+
+    public bool HasAvailableAvds => AvailableAvds.Count > 0;
+
+    [RelayCommand]
+    private void BeginCopyIn()
+    {
+        if (Selected is not { IsHealthy: true }) return;
+        Message = "";
+
+        AvailableAvds.Clear();
+        // Read the AVDs straight off disk — copying needs their definitions, not their running state, so
+        // this never touches adb.
+        foreach (var avd in _services.Emulators.Store.List())
+            AvailableAvds.Add(new AvailableAvdViewModel(avd));
+        OnPropertyChanged(nameof(HasAvailableAvds));
+
+        IsCopying = true;
+    }
+
+    [RelayCommand]
+    private void CancelCopyIn() => IsCopying = false;
+
+    [RelayCommand]
+    private async Task ConfirmCopyInAsync()
+    {
+        if (Selected is not { Project: { } project, Path: var path }) return;
+
+        var chosen = AvailableAvds.Where(a => a.IsChecked).Select(a => a.Avd).ToList();
+        if (chosen.Count == 0) { Fail("Pick at least one device to copy in."); return; }
+
+        IsBusy = true;
+        try
+        {
+            var materializer = new ProjectMaterializer(_services.Emulators.Store);
+            var updated = project;
+            var created = 0;
+            var failures = new List<string>();
+
+            foreach (var avd in chosen)
+            {
+                var entry = ProjectBuilder.FromAvd(avd, project.Name);
+                var withEntry = updated.WithEmulator(entry);
+                try
+                {
+                    // Create the prefixed AVD first; only record the entry if that succeeded.
+                    await AppServices.RunAsync(() => materializer.Create(withEntry, entry));
+                    updated = withEntry;
+                    created++;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add($"{avd.Name} — {ex.Message}");
+                }
+            }
+
+            if (created > 0)
+                await AppServices.RunAsync(() => ProjectStore.Write(path, updated));
+
+            IsCopying = false;
+            Reload();
+            Select(path);
+
+            if (failures.Count == 0)
+                Note($"Copied {Devices(created)} into “{project.Name}”.");
+            else if (created > 0)
+                Fail($"Copied {Devices(created)}; {failures.Count} skipped — {string.Join("; ", failures)}");
+            else
+                Fail($"Nothing copied — {string.Join("; ", failures)}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    static string Devices(int n) => n == 1 ? "1 device" : $"{n} devices";
+
     // --- Plumbing ---
 
     /// <summary>Add a path to the remembered list, normalised and de-duplicated.</summary>
@@ -279,4 +368,16 @@ public sealed class ProjectEmulatorRowViewModel(ProjectEmulator emulator, string
         var parts = systemImage.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length >= 2 ? parts[^2] : null;
     }
+}
+
+/// <summary>A device on disk offered in the "copy in" picker, with a checkbox.</summary>
+public sealed partial class AvailableAvdViewModel(AvdInfo avd) : ObservableObject
+{
+    public AvdInfo Avd { get; } = avd;
+
+    public string Name => Avd.Name;
+    public string DisplayName => Avd.DisplayName;
+    public string Summary => Avd.Summary;
+
+    [ObservableProperty] private bool _isChecked;
 }

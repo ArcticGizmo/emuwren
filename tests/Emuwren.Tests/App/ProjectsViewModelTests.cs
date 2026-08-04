@@ -6,19 +6,20 @@ using Emuwren.Tests.Emulator;
 namespace Emuwren.Tests.App;
 
 /// <summary>
-/// The Projects page: create / open / export / forget, all against real temp files and a fake environment.
-/// The file pickers are stubbed to known paths so no dialog opens.
+/// The Projects page: create / open / export / forget / copy-in, all against real temp files and a fake
+/// environment. The file pickers are stubbed to known paths so no dialog opens.
 /// </summary>
 public class ProjectsViewModelTests
 {
-    static (ProjectsViewModel Vm, TempStore Store) Build()
+    static (ProjectsViewModel Vm, TempStore Store) Build(TempAvdHome? home = null)
     {
         var store = new TempStore();
         var services = new AppServices(
             store.Root,
             new RecordingProcessRunner(),
             new FakeEnvironmentEditor().WithPath(@"C:\tools"),
-            new FakeFileProbe());
+            new FakeFileProbe(),
+            avdRoot: home?.Root);
         return (new ProjectsViewModel(services, new Navigator()), store);
     }
 
@@ -163,6 +164,70 @@ public class ProjectsViewModelTests
 
             Assert.Empty(vm.Projects);
             Assert.True(File.Exists(file.Path)); // the file itself is untouched
+        }
+    }
+
+    // --- Copy devices into a project (M3) ---
+
+    [Fact]
+    public async Task Copying_a_device_in_creates_a_prefixed_avd_adds_it_to_the_file_and_keeps_the_source()
+    {
+        using var home = new TempAvdHome();
+        home.Add("pixel_7_api34"); // the device we already have
+        var (vm, store) = Build(home);
+        using var file = new TempFile();
+        using (store)
+        {
+            ProjectStore.Write(file.Path, Project.Empty("acme-web"));
+            vm.PickOpenFile = () => Task.FromResult<string?>(file.Path);
+            Activate(vm);
+            await vm.OpenCommand.ExecuteAsync(null);
+
+            vm.BeginCopyInCommand.Execute(null);
+            var candidate = Assert.Single(vm.AvailableAvds);
+            candidate.IsChecked = true;
+            await vm.ConfirmCopyInCommand.ExecuteAsync(null);
+
+            // The prefixed AVD exists on disk, the source is untouched.
+            Assert.NotNull(home.Store.Load("acme-web_pixel_7_api34"));
+            Assert.NotNull(home.Store.Load("pixel_7_api34"));
+
+            // The recipe was written into the project file under the logical name.
+            var onDisk = ProjectStore.Read(file.Path)!;
+            var entry = Assert.Single(onDisk.Emulators);
+            Assert.Equal("pixel_7_api34", entry.Name);
+            Assert.False(vm.MessageIsError);
+        }
+    }
+
+    [Fact]
+    public async Task Copying_the_same_device_twice_reports_the_collision_and_writes_no_duplicate()
+    {
+        using var home = new TempAvdHome();
+        home.Add("pixel_7_api34");
+        var (vm, store) = Build(home);
+        using var file = new TempFile();
+        using (store)
+        {
+            ProjectStore.Write(file.Path, Project.Empty("acme-web"));
+            vm.PickOpenFile = () => Task.FromResult<string?>(file.Path);
+            Activate(vm);
+            await vm.OpenCommand.ExecuteAsync(null);
+
+            // First copy succeeds.
+            vm.BeginCopyInCommand.Execute(null);
+            vm.AvailableAvds.Single().IsChecked = true;
+            await vm.ConfirmCopyInCommand.ExecuteAsync(null);
+
+            // Second copy of the same source collides on the prefixed name.
+            vm.BeginCopyInCommand.Execute(null);
+            vm.AvailableAvds.Single(a => a.Name == "pixel_7_api34").IsChecked = true;
+            await vm.ConfirmCopyInCommand.ExecuteAsync(null);
+
+            Assert.True(vm.MessageIsError);
+            Assert.Contains("already exists", vm.Message);
+            // Still exactly one emulator recorded.
+            Assert.Single(ProjectStore.Read(file.Path)!.Emulators);
         }
     }
 
