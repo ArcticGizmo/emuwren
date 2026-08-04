@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Emuwren.Core.Emulator;
@@ -5,12 +6,21 @@ using static Emuwren.App.Theme;
 
 namespace Emuwren.App.ViewModels;
 
-/// <summary>One AVD in the list: its name, what it is, and whether it's running.</summary>
-public sealed partial class AvdViewModel(AvdStatus status) : ViewModelBase
+/// <summary>One AVD in the list: its name, what it is, whether it's running, and which project(s) it's from.</summary>
+public sealed partial class AvdViewModel(AvdStatus status, IReadOnlyList<string>? projects = null) : ViewModelBase
 {
     public AvdStatus Status { get; } = status;
 
     public AvdInfo Avd => Status.Avd;
+
+    /// <summary>The project(s) this device belongs to — derived from its name (see <c>ProjectTagIndex</c>).</summary>
+    public IReadOnlyList<string> Projects { get; } = projects ?? [];
+
+    /// <summary>True when the device belongs to at least one project — drives the list chip.</summary>
+    public bool HasProject => Projects.Count > 0;
+
+    /// <summary>The chip text: the project name, or "a, b" when a device is claimed by more than one.</summary>
+    public string ProjectLabel => string.Join(", ", Projects);
 
     public string Name => Avd.Name;
     public string DisplayName => Avd.DisplayName;
