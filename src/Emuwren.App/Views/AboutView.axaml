@@ -37,13 +37,13 @@
             <Border Classes="panel">
                 <StackPanel Spacing="12">
                     <TextBlock Classes="phead" Text="LINKS" />
-                    <StackPanel Spacing="8">
-                        <Button Classes="secondary" HorizontalAlignment="Left"
-                                Content="{Binding RepoUrlText}" Command="{Binding OpenRepoCommand}" />
-                        <Button Classes="secondary" HorizontalAlignment="Left"
-                                Content="{Binding IssuesUrlText}" Command="{Binding OpenIssuesCommand}" />
-                        <Button Classes="secondary" HorizontalAlignment="Left"
-                                Content="{Binding AndroidCliDocsUrlText}"
+                    <StackPanel Spacing="10">
+                        <Button Classes="link" HorizontalAlignment="Left"
+                                Content="GitHub repository" Command="{Binding OpenRepoCommand}" />
+                        <Button Classes="link" HorizontalAlignment="Left"
+                                Content="Report an issue on GitHub" Command="{Binding OpenIssuesCommand}" />
+                        <Button Classes="link" HorizontalAlignment="Left"
+                                Content="Android CLI documentation"
                                 Command="{Binding OpenAndroidCliDocsCommand}" />
                     </StackPanel>
                 </StackPanel>

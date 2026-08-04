@@ -9,6 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.2.2] - 2026-08-04
+
+### Changed
+
+- **The About page's links read as words, not raw URLs** — "GitHub repository", "Report an issue on
+  GitHub", "Android CLI documentation".
+
+---
+
 ## [v0.2.1] - 2026-08-04
 
 ### Added

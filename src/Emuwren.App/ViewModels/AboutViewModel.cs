@@ -32,11 +32,6 @@ public partial class AboutViewModel : PageViewModel
     /// <summary>The running version — shared so the launch-time changelog check reads the same value.</summary>
     public static string Current { get; } = ResolveVersion();
 
-    // Bindable copies so the URLs can be shown as text as well as opened.
-    public string RepoUrlText => RepoUrl;
-    public string IssuesUrlText => IssuesUrl;
-    public string AndroidCliDocsUrlText => AndroidCliDocsUrl;
-
     /// <summary>Result of the last check — held so <see cref="ApplyUpdateCommand"/> can install it.</summary>
     UpdateCheckResult? _lastCheck;
 

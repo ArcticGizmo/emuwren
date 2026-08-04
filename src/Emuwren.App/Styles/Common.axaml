@@ -70,6 +70,17 @@
         <Setter Property="Padding" Value="14,8" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
+    <!-- .link reads as a text hyperlink, not a chip: accented text, no chrome, underlined on hover. -->
+    <Style Selector="Button.link">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="TextBlock.TextDecorations" Value="Underline" />
+    </Style>
 
     <!-- The busy indicator: a dashed ring that turns. The RotateTransform has to be established by a
          Setter before the keyframes can drive its Angle — animating a transform that isn't on the
