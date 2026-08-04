@@ -10,10 +10,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **Projects** — a new section that captures the set of emulators a codebase needs in an `emuwren.json` you
-  commit to the repo. **Define** an emulator for any API level — you don't need the system image installed,
-  so a whole project can be authored before downloading anything — or **copy in** devices you already have
-  (each becomes a fresh `<project>_<name>` AVD, your originals untouched). **Export** the file, and a
-  teammate can **import** it: Emuwren reconciles the project
+  commit to the repo. **Define** an emulator for any API level — the API list comes from the SDK manager's
+  catalogue, and you don't need the system image installed, so a whole project can be authored before
+  downloading anything — or **copy in** devices you already have (each becomes a fresh `<project>_<name>`
+  AVD, your originals untouched). Definitions can be **edited or removed** in place. **Export** the file, and
+  a teammate can **import** it: Emuwren reconciles the project
   against their machine — installing the missing SDK packages and creating the missing devices behind the
   progress checklist — while a device they've already tuned that *differs* is reported, never overwritten.
   Every device in the Emulators list now shows a chip for the project it belongs to. See

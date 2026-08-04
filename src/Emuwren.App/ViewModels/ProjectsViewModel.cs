@@ -48,6 +48,19 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
     /// it would sit in the same panel behind the selected project's detail.</summary>
     public bool ShowSelectPrompt => HasProjects && !HasSelection;
 
+    /// <summary>Any open inline panel (define / copy-in / import preview) belongs to the project it was
+    /// opened on — close them all when the selection changes so none lingers over a different project.</summary>
+    partial void OnSelectedChanged(ProjectItemViewModel? value)
+    {
+        IsDefining = false;
+        DefineIsEdit = false;
+        _editingOriginal = null;
+        IsCopying = false;
+        IsImporting = false;
+        ImportPreview = null;
+        _pendingImport = null;
+    }
+
     // --- New-project inline form ---
 
     [ObservableProperty] private bool _isCreating;
@@ -282,10 +295,11 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
 
     static string Devices(int n) => n == 1 ? "1 device" : $"{n} devices";
 
-    // --- Define an emulator (no AVD, no download) ---
+    // --- Define / edit an emulator (no AVD, no download) ---
     //
-    // Author a device from scratch — a form factor plus a system image spec — for an API you may not have
-    // installed. It writes a recipe into the project file only; import creates and downloads it later.
+    // Author a device — a form factor plus a system image spec — for an API you may not have installed, or
+    // edit one already in the project. Either way it writes a recipe into the project file only; import
+    // creates and downloads it later. The same form serves both (see DefineIsEdit).
 
     /// <summary>The curated form factors, shared with the create-AVD form.</summary>
     public IReadOnlyList<DeviceProfile> DeviceProfilesList { get; } = DeviceProfiles.All;
@@ -296,7 +310,22 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
 
     public IReadOnlyList<string> Abis { get; } = ["x86_64", "arm64-v8a", "x86", "armeabi-v7a"];
 
+    /// <summary>The API levels offered, sourced from the last SDK listing so unfetched ones aren't offered.</summary>
+    public ObservableCollection<string> ApiLevels { get; } = [];
+
+    static readonly string[] FallbackApiLevels =
+        ["36", "35", "34", "33", "32", "31", "30", "29", "28", "27", "26", "25", "24"];
+
     [ObservableProperty] private bool _isDefining;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DefineHeading))]
+    [NotifyPropertyChangedFor(nameof(DefineButtonLabel))]
+    private bool _defineIsEdit;
+
+    public string DefineHeading => DefineIsEdit ? "Edit emulator" : "Define an emulator";
+    public string DefineButtonLabel => DefineIsEdit ? "Save changes" : "Add to project";
+
     [ObservableProperty] private DeviceProfile? _defineDevice;
     [ObservableProperty] private string _defineApi = "";
     [ObservableProperty] private string _defineVariant = "google_apis_playstore";
@@ -307,39 +336,124 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
     [ObservableProperty] private string _defineHeapText = "";
     [ObservableProperty] private string _defineCoresText = "";
 
+    /// <summary>The emulator being edited, or null when defining a new one.</summary>
+    ProjectEmulator? _editingOriginal;
+
+    /// <summary>The last auto-suggested name, so a name the user typed themselves isn't overwritten.</summary>
+    string _lastSuggestedName = "";
+
     [RelayCommand]
     private void BeginDefine()
     {
         if (Selected is not { IsHealthy: true }) return;
         Message = "";
+        _editingOriginal = null;
+        DefineIsEdit = false;
+        LoadApiLevels();
 
         DefineDevice ??= DeviceProfiles.ById("medium_phone") ?? DeviceProfiles.All[0];
-        if (DefineApi.Length == 0) DefineApi = "34";
-        // Prefill resources + name from the chosen device.
+        if (DefineApi.Length == 0 || !ApiLevels.Contains(DefineApi))
+            // Default to the newest numeric level rather than a codename (CANARY sorts first but is rarely
+            // what you want for a new device).
+            DefineApi = ApiLevels.FirstOrDefault(a => a.All(char.IsDigit))
+                        ?? ApiLevels.FirstOrDefault() ?? "34";
+        DefineVariant = "google_apis_playstore";
+        DefineAbi = "x86_64";
+        DefineDisplayName = "";
         ApplyDeviceDefaults(DefineDevice);
+        DefineName = SuggestDefineName();
         IsDefining = true;
     }
 
-    partial void OnDefineDeviceChanged(DeviceProfile? value) => ApplyDeviceDefaults(value);
+    [RelayCommand]
+    private void BeginEdit(ProjectEmulatorRowViewModel? row)
+    {
+        if (row is null || Selected is not { IsHealthy: true }) return;
+        Message = "";
+        LoadApiLevels();
+
+        var e = row.Emulator;
+        _editingOriginal = e;
+        DefineIsEdit = true; // set first, so setting the device below doesn't reset the fields
+
+        var image = SystemImage.FromPath(e.SystemImage);
+        DefineDevice = DeviceProfiles.ById(e.Device) ?? DeviceProfiles.ById("medium_phone") ?? DeviceProfiles.All[0];
+        DefineApi = e.Api ?? image?.ApiLabel ?? "";
+        if (DefineApi is { Length: > 0 } && !ApiLevels.Contains(DefineApi))
+            ApiLevels.Insert(0, DefineApi); // keep the current level selectable even if it isn't in the listing
+        DefineVariant = image?.Variant ?? "google_apis_playstore";
+        DefineAbi = e.Abi ?? image?.Abi ?? "x86_64";
+        DefineName = e.Name;
+        DefineDisplayName = string.Equals(e.DisplayName, e.Name, StringComparison.Ordinal) ? "" : e.DisplayName;
+        DefineRamText = Text(e.Hardware.RamMb);
+        DefineHeapText = Text(e.Hardware.HeapMb);
+        DefineCoresText = Text(e.Hardware.Cores);
+        IsDefining = true;
+    }
+
+    // While defining (not editing), the device and API drive the resource defaults and the suggested name.
+    partial void OnDefineDeviceChanged(DeviceProfile? value)
+    {
+        if (DefineIsEdit) return;
+        ApplyDeviceDefaults(value);
+        MaybeResuggestName();
+    }
+
+    partial void OnDefineApiChanged(string value)
+    {
+        if (!DefineIsEdit) MaybeResuggestName();
+    }
 
     void ApplyDeviceDefaults(DeviceProfile? device)
     {
         if (device is null) return;
-        DefineRamText = device.RamMb.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        DefineHeapText = device.HeapMb.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        DefineCoresText = device.Cores.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        DefineName = SuggestDefineName();
+        DefineRamText = Text(device.RamMb);
+        DefineHeapText = Text(device.HeapMb);
+        DefineCoresText = Text(device.Cores);
+    }
+
+    /// <summary>Re-suggest the name only when the user hasn't typed their own.</summary>
+    void MaybeResuggestName()
+    {
+        if (DefineName.Length == 0 || DefineName == _lastSuggestedName)
+            DefineName = SuggestDefineName();
     }
 
     string SuggestDefineName()
     {
         var device = DefineDevice?.Id ?? "device";
         var api = DefineApi is { Length: > 0 } a ? "_api" + a : "";
-        return device + api;
+        _lastSuggestedName = device + api;
+        return _lastSuggestedName;
+    }
+
+    /// <summary>
+    /// Populate <see cref="ApiLevels"/> from the last SDK listing's system images (newest first) — "what the
+    /// SDK manager returns". A short static list stands in when no listing has been cached yet, so defining
+    /// still works on a machine that hasn't opened the SDK page.
+    /// </summary>
+    void LoadApiLevels()
+    {
+        var settings = _services.Settings.Get();
+        var cached = _services.SdkCache.Read(settings.Channel, settings.SdkPathOverride);
+
+        var levels = cached is not null
+            ? cached.Catalog.Find(category: "system-images")
+                .Select(p => p.ApiLabel).Where(a => a is { Length: > 0 }).Select(a => a!).Distinct().ToList()
+            : [];
+        if (levels.Count == 0) levels = [.. FallbackApiLevels];
+
+        ApiLevels.Clear();
+        foreach (var level in levels) ApiLevels.Add(level);
     }
 
     [RelayCommand]
-    private void CancelDefine() => IsDefining = false;
+    private void CancelDefine()
+    {
+        IsDefining = false;
+        DefineIsEdit = false;
+        _editingOriginal = null;
+    }
 
     [RelayCommand]
     private async Task ConfirmDefineAsync()
@@ -354,10 +468,10 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
             return;
         }
 
-        var api = DefineApi.Trim();
+        var api = DefineApi?.Trim() ?? "";
         if (api.Length == 0 || api.Any(char.IsWhiteSpace))
         {
-            Fail("Enter an API level — a number like 34, or a codename.");
+            Fail("Pick an API level — a number like 34, or a codename.");
             return;
         }
 
@@ -378,8 +492,10 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
                 ScreenWidth: device.Width,
                 ScreenHeight: device.Height,
                 Density: device.Density,
-                GpuMode: "auto",
-                ColdBoot: false);
+                // Editing preserves GPU / cold-boot, which the form doesn't expose; a new one starts on the
+                // defaults.
+                GpuMode: _editingOriginal?.Hardware.GpuMode ?? "auto",
+                ColdBoot: _editingOriginal?.Hardware.ColdBoot ?? false);
             hardware.Validate();
         }
         catch (ArgumentException ex)
@@ -388,16 +504,24 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
             return;
         }
 
-        var replacing = project.Contains(name);
+        var isEdit = _editingOriginal is not null;
         var entry = ProjectBuilder.Define(device, image, name, DefineDisplayName.Trim(), hardware);
+
+        var updated = project;
+        // A rename in edit mode: drop the old entry before adding the renamed one.
+        if (_editingOriginal is { } original && !string.Equals(original.Name, name, StringComparison.OrdinalIgnoreCase))
+            updated = updated.WithoutEmulator(original.Name);
+        updated = updated.WithEmulator(entry);
 
         try
         {
-            await AppServices.RunAsync(() => ProjectStore.Write(path, project.WithEmulator(entry)));
+            await AppServices.RunAsync(() => ProjectStore.Write(path, updated));
             IsDefining = false;
+            DefineIsEdit = false;
+            _editingOriginal = null;
             Reload();
             Select(path);
-            Note(replacing
+            Note(isEdit
                 ? $"Updated “{name}” in “{project.Name}”."
                 : $"Added “{name}” to “{project.Name}”. Import to download and create it.");
         }
@@ -406,6 +530,28 @@ public partial class ProjectsViewModel : PageViewModel, IOperationHost
             Fail($"Couldn't save the emulator: {ex.Message}");
         }
     }
+
+    /// <summary>Remove an emulator from the project. Any AVD it created on disk is left alone.</summary>
+    [RelayCommand]
+    private async Task RemoveEmulatorAsync(ProjectEmulatorRowViewModel? row)
+    {
+        if (row is null || Selected is not { Project: { } project, Path: var path }) return;
+
+        try
+        {
+            await AppServices.RunAsync(() => ProjectStore.Write(path, project.WithoutEmulator(row.Logical)));
+            Reload();
+            Select(path);
+            Note($"Removed “{row.Logical}” from “{project.Name}”. Any AVD it created is left alone.");
+        }
+        catch (Exception ex)
+        {
+            Fail($"Couldn't remove it: {ex.Message}");
+        }
+    }
+
+    static string Text(int? value) =>
+        value?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
     /// <summary>Parse a resource field: blank falls back to the device default; gibberish is a legible error.</summary>
     static int Number(string text, int fallback, string what)
@@ -635,6 +781,9 @@ public sealed partial class ProjectItemViewModel : ObservableObject
 /// <summary>One emulator row within a project's detail: its logical name, the AVD it becomes, and a summary.</summary>
 public sealed class ProjectEmulatorRowViewModel(ProjectEmulator emulator, string physicalName)
 {
+    /// <summary>The recipe behind this row — used to prefill the edit form.</summary>
+    public ProjectEmulator Emulator => emulator;
+
     public string DisplayName => emulator.DisplayName;
     public string Logical => emulator.Name;
     public string Physical => physicalName;

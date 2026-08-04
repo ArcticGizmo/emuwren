@@ -339,6 +339,87 @@ public class ProjectsViewModelTests
         }
     }
 
+    [Fact]
+    public async Task The_api_dropdown_is_sourced_from_the_last_sdk_listing()
+    {
+        var (vm, store) = Build();
+        using var file = new TempFile();
+        using (store)
+        {
+            // Seed the SDK cache the SDK page writes, with two system images.
+            new Core.Sdk.SdkCatalogCache(new Core.Store.EmuwrenPaths(store.Root)).Write(
+                new Core.Sdk.SdkCatalog(
+                [
+                    new Core.Sdk.SdkPackage("system-images/android-35/google_apis/x86_64", "1", "x"),
+                    new Core.Sdk.SdkPackage("system-images/android-33/google_apis/x86_64", "1", "x"),
+                ]),
+                Core.Settings.SdkChannel.Stable, null, DateTimeOffset.Now);
+
+            await OpenProject(vm, file.Path, Project.Empty("acme-web"));
+            vm.BeginDefineCommand.Execute(null);
+
+            // Exactly the cached levels, newest first — not the static fallback (which would include 36).
+            Assert.Equal(new[] { "35", "33" }, vm.ApiLevels);
+        }
+    }
+
+    [Fact]
+    public async Task Editing_an_emulator_updates_its_recipe_in_the_file()
+    {
+        var (vm, store) = Build();
+        using var file = new TempFile();
+        using (store)
+        {
+            await OpenProject(vm, file.Path, Project.Empty("acme-web").WithEmulator(ImageEntry()));
+
+            var row = vm.Selected!.Emulators.Single();
+            vm.BeginEditCommand.Execute(row);
+            Assert.True(vm.DefineIsEdit);
+            vm.DefineRamText = "4096";
+            await vm.ConfirmDefineCommand.ExecuteAsync(null);
+
+            var entry = Assert.Single(ProjectStore.Read(file.Path)!.Emulators);
+            Assert.Equal("pixel_7_api34", entry.Name);
+            Assert.Equal(4096, entry.Hardware.RamMb);
+            Assert.False(vm.MessageIsError);
+        }
+    }
+
+    [Fact]
+    public async Task Renaming_in_the_editor_replaces_the_entry_rather_than_duplicating_it()
+    {
+        var (vm, store) = Build();
+        using var file = new TempFile();
+        using (store)
+        {
+            await OpenProject(vm, file.Path, Project.Empty("acme-web").WithEmulator(ImageEntry("old_name")));
+
+            vm.BeginEditCommand.Execute(vm.Selected!.Emulators.Single());
+            vm.DefineName = "new_name";
+            await vm.ConfirmDefineCommand.ExecuteAsync(null);
+
+            var entry = Assert.Single(ProjectStore.Read(file.Path)!.Emulators);
+            Assert.Equal("new_name", entry.Name);
+        }
+    }
+
+    [Fact]
+    public async Task Removing_an_emulator_drops_it_from_the_file()
+    {
+        var (vm, store) = Build();
+        using var file = new TempFile();
+        using (store)
+        {
+            await OpenProject(vm, file.Path,
+                Project.Empty("acme-web").WithEmulator(ImageEntry("a")).WithEmulator(ImageEntry("b")));
+
+            var rowA = vm.Selected!.Emulators.First(r => r.Logical == "a");
+            await vm.RemoveEmulatorCommand.ExecuteAsync(rowA);
+
+            Assert.Equal(new[] { "b" }, ProjectStore.Read(file.Path)!.Emulators.Select(e => e.Name));
+        }
+    }
+
     // --- Import / reconcile (M4) ---
 
     static async Task OpenProject(ProjectsViewModel vm, string path, Project project)

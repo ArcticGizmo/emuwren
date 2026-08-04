@@ -128,7 +128,7 @@
                                         BorderBrush="{StaticResource AccentBrush}" BorderThickness="1">
                                     <StackPanel Spacing="12">
                                         <TextBlock Classes="field" FontWeight="SemiBold"
-                                                   Text="Define an emulator" />
+                                                   Text="{Binding DefineHeading}" />
                                         <TextBlock Classes="help" TextWrapping="Wrap"
                                                    Text="For any API level — you don't need the system image installed. It's recorded in the project; importing downloads and creates it." />
 
@@ -148,7 +148,9 @@
                                             </StackPanel>
                                             <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
                                                 <TextBlock Classes="field" Text="API level" />
-                                                <TextBox Text="{Binding DefineApi}" PlaceholderText="e.g. 34" />
+                                                <ComboBox ItemsSource="{Binding ApiLevels}"
+                                                          SelectedItem="{Binding DefineApi}"
+                                                          HorizontalAlignment="Stretch" />
                                             </StackPanel>
                                             <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
                                                 <TextBlock Classes="field" Text="Image type" />
@@ -188,7 +190,7 @@
                                         </Grid>
 
                                         <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Button Classes="primary" Content="Add to project"
+                                            <Button Classes="primary" Content="{Binding DefineButtonLabel}"
                                                     Command="{Binding ConfirmDefineCommand}" />
                                             <Button Classes="secondary" Content="Cancel"
                                                     Command="{Binding CancelDefineCommand}" />
@@ -328,7 +330,7 @@
                                                 <Border Background="{StaticResource PanelBgBrush}" CornerRadius="8"
                                                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                                                         Padding="14,10" Margin="0,0,0,8">
-                                                    <Grid ColumnDefinitions="*,Auto">
+                                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                                                         <StackPanel Grid.Column="0" Spacing="2">
                                                             <TextBlock Text="{Binding DisplayName}" Classes="field"
                                                                        FontWeight="SemiBold" />
@@ -342,6 +344,15 @@
                                                                    Classes="mono" FontSize="11"
                                                                    VerticalAlignment="Center"
                                                                    Foreground="{StaticResource FaintBrush}" />
+                                                        <Button Grid.Column="2" Classes="secondary" Content="Edit"
+                                                                Padding="10,5" FontSize="12" VerticalAlignment="Center"
+                                                                Command="{Binding $parent[ItemsControl].DataContext.BeginEditCommand}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Grid.Column="3" Classes="danger" Content="Remove"
+                                                                Padding="10,5" FontSize="12" VerticalAlignment="Center"
+                                                                ToolTip.Tip="Remove from the project — any AVD it created is left alone"
+                                                                Command="{Binding $parent[ItemsControl].DataContext.RemoveEmulatorCommand}"
+                                                                CommandParameter="{Binding}" />
                                                     </Grid>
                                                 </Border>
                                             </DataTemplate>
