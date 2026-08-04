@@ -1,5 +1,10 @@
 # Projects — phased implementation plan
 
+> **Status (branch `projects`):** M1–M5 implemented and committed, milestone per commit, full suite green.
+> M6 (drift / config stamp / polish) is deferred by design. "Copy into project" replaced the earlier
+> rename/adopt decision — see M3.
+
+
 A **project** is a named set of emulators (each with the SDK packages that back it) that round-trips through
 an `emuwren.json` file. You author a project from devices you already have, commit the file to a repo, and a
 teammate **imports** it — Emuwren downloads the missing packages, creates the missing AVDs, and leaves the
