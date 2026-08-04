@@ -15,20 +15,26 @@ internal static class JsonFile
     };
 
     /// <summary>Read and deserialize; returns <c>default</c> if the file does not exist or is corrupt.</summary>
-    public static T? Read<T>(string path)
+    public static T? Read<T>(string path) => Read<T>(path, Options);
+
+    /// <summary>As <see cref="Read{T}(string)"/>, with caller-supplied serializer options.</summary>
+    public static T? Read<T>(string path, JsonSerializerOptions options)
     {
         if (!File.Exists(path)) return default;
-        try { return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options); }
+        try { return JsonSerializer.Deserialize<T>(File.ReadAllText(path), options); }
         catch (JsonException) { return default; }   // a mangled store reads as "no store", not a crash
     }
 
     /// <summary>Serialize and write atomically (temp file in the same dir, then move over the target).</summary>
-    public static void Write<T>(string path, T value)
+    public static void Write<T>(string path, T value) => Write(path, value, Options);
+
+    /// <summary>As <see cref="Write{T}(string,T)"/>, with caller-supplied serializer options.</summary>
+    public static void Write<T>(string path, T value, JsonSerializerOptions options)
     {
         var dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
         var tmp = Path.Combine(dir, $".{Path.GetFileName(path)}.tmp-{Guid.NewGuid():N}");
-        File.WriteAllText(tmp, JsonSerializer.Serialize(value, Options));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(value, options));
 
         // Windows can transiently deny a rename-over-existing when an external handle (AV,
         // search indexer) briefly holds the destination. Retry with backoff, then clean up.
