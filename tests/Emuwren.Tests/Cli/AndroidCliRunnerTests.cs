@@ -131,6 +131,30 @@ public class AndroidCliRunnerTests
         Assert.Contains("isn't installed", ex.Message);
     }
 
+    [Fact]
+    public void The_runner_reports_a_launch_only_once_the_cli_has_actually_run()
+    {
+        var (runner, _) = Build();
+
+        Assert.False(runner.HasLaunched);
+        runner.Run(["info"]);
+        Assert.True(runner.HasLaunched);
+    }
+
+    [Fact]
+    public void A_missing_cli_is_not_counted_as_a_launch()
+    {
+        // Nothing spun up, so the JRE is no warmer than before — HasLaunched must stay false.
+        var runner = new AndroidCliRunner(
+            new RecordingProcessRunner(),
+            new AndroidCliLocator(new FakeFileProbe()),
+            new StubSettings(null),
+            () => Context(@"C:\nothing-here"));
+
+        Assert.Throws<AndroidCliMissingException>(() => runner.Run(["info"]));
+        Assert.False(runner.HasLaunched);
+    }
+
     /// <summary>Settings that never touch disk.</summary>
     sealed class StubSettings(EmuwrenSettings? settings) : ISettingsStore
     {

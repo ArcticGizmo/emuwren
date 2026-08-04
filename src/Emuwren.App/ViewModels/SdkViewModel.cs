@@ -43,6 +43,19 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
     /// catalogue only and never overrides a filter the user has since chosen (or a later refresh).</summary>
     bool _defaultFilterApplied;
 
+    /// <summary>The in-flight live read is paying the CLI's cold start (its first launch this session), so
+    /// the status says "starting the Android CLI" rather than "updating". Cleared once the read finishes.</summary>
+    bool _startingCli;
+
+    /// <summary>
+    /// How long a cached listing is trusted before an automatic open re-fetches it. The available catalogue
+    /// changes rarely — new package versions land on the order of weeks — so re-reading it every time the
+    /// page opens would spend the CLI's multi-second launch for nothing. Past this age, opening the page
+    /// refreshes behind the cache; within it, the cache is shown as-is. Manual <see cref="RefreshCommand"/>
+    /// ignores this entirely and always re-reads.
+    /// </summary>
+    public static readonly TimeSpan FreshFor = TimeSpan.FromHours(3);
+
     public override string Title => "SDK";
 
     public event Action<OperationProgressViewModel>? OperationStarted;
@@ -75,6 +88,11 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
 
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isBusy;
+
+    /// <summary>What a live read is doing right now — "Starting the Android CLI…" while the bundled JRE
+    /// cold-starts, "Reading packages…" once it's warm — or empty when nothing is loading. Shown as a small
+    /// indicator beside Refresh, so the wait reads as "the tool is booting" rather than "the app is stuck".</summary>
+    [ObservableProperty] private string _loadStage = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMessage))]
@@ -168,10 +186,23 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
                 {
                     _cachedAge = cached.Age(DateTimeOffset.Now);
                     Show(cached.Catalog);
+
+                    // Trust a recent cache and stop here rather than paying the CLI's cold-start launch to
+                    // re-fetch a catalogue that rarely changes. Manual Refresh (useCache: false) always
+                    // fetches; a cache older than FreshFor falls through to the live read below.
+                    if (DateTimeOffset.Now - cached.FetchedAt < FreshFor) return;
                 }
             }
 
-            if (!HasCatalog) Summary = "Reading the package list — this fetches the whole repository index…";
+            // A live read is coming. Whether it's the slow cold start depends on whether the CLI's JRE is
+            // already warm this session — startup warms it, but navigating here quickly can beat that.
+            _startingCli = !_services.Cli.HasLaunched;
+            LoadStage = _startingCli ? "Starting the Android CLI…" : "Reading packages…";
+
+            if (!HasCatalog)
+                Summary = _startingCli
+                    ? "Starting the Android CLI — the first run loads its bundled runtime and can take ~20 seconds…"
+                    : "Reading the package list — this fetches the whole repository index…";
 
             var fetchedAt = DateTimeOffset.Now;
             var catalog = await AppServices.RunAsync(() =>
@@ -191,6 +222,8 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
         finally
         {
             IsLoading = false;
+            _startingCli = false;
+            LoadStage = "";
             // The summary carries "cached / updating", both of which have just changed.
             if (HasCatalog) ApplyQuery();
         }
@@ -318,12 +351,13 @@ public partial class SdkViewModel : PageViewModel, IOperationHost
 
         // Provenance last, and only when it isn't simply "current": a cached list that doesn't admit it
         // is worse than no cache, because the install buttons act on what it says.
+        var busy = _startingCli ? "starting the Android CLI…" : "updating…";
         if (_cachedAge is { } age)
-            parts.Add(IsLoading ? $"cached {age}, updating…"
+            parts.Add(IsLoading ? $"cached {age}, {busy}"
                 : _refreshFailed ? $"cached {age} — couldn't refresh"
                 : $"cached {age}");
         else if (IsLoading)
-            parts.Add("updating…");
+            parts.Add(busy);
 
         return string.Join(" · ", parts);
     }

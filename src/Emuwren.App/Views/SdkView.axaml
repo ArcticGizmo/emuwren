@@ -18,6 +18,13 @@
             <Setter Property="Foreground" Value="{StaticResource TitleBrush}" />
             <Setter Property="Background" Value="#3360A5FA" />
         </Style>
+        <!-- The "starting the CLI / reading" indicator: a soft accent pill shown only while a live read runs. -->
+        <Style Selector="Border.loadstage">
+            <Setter Property="Background" Value="#1F60A5FA" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
     </UserControl.Styles>
 
     <DockPanel Margin="32,28,32,24" LastChildFill="True">
@@ -29,8 +36,18 @@
                     <TextBlock Classes="pagetitle" Text="SDK" />
                     <TextBlock Classes="help" Text="{Binding Summary}" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="secondary" Content="Refresh" VerticalAlignment="Top"
-                        Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsLoading}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                    <Border Classes="loadstage" IsVisible="{Binding IsLoading}">
+                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="{StaticResource AccentBrush}"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding LoadStage}" FontSize="11.5"
+                                       Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Button Classes="secondary" Content="Refresh"
+                            Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsLoading}" />
+                </StackPanel>
             </Grid>
 
             <!-- The CLI isn't there: nothing below will work, so say so and point at the fix. -->

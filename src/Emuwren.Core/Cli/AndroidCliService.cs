@@ -13,6 +13,26 @@ public sealed class AndroidCliService(AndroidCliRunner runner, AndroidCliInstall
     /// <summary>Re-run discovery. Cheap — just filesystem probes.</summary>
     public AndroidCliLocation Locate() => Runner.Relocate();
 
+    /// <summary>Whether the CLI's bundled JRE has been launched this session — see
+    /// <see cref="AndroidCliRunner.HasLaunched"/>.</summary>
+    public bool HasLaunched => Runner.HasLaunched;
+
+    /// <summary>
+    /// Launch the CLI once, early and in the background, so the first command a user actually waits on
+    /// doesn't pay the cold start. <c>android.exe</c> is a launcher (§1.7): every invocation spins up a
+    /// bundled JRE and loads a ~50 MB jar, which off a cold disk cache is the ~20-second wait otherwise met
+    /// the first time the SDK page opens. One cheap <c>info</c> call primes the JRE, pulls that jar into the
+    /// OS file cache, and — a free bonus — refreshes the cached <c>android info</c> that Home reads.
+    /// </summary>
+    /// <remarks>Best-effort and silent: when the CLI isn't installed yet there's nothing to warm, and a
+    /// warm-up that fails just leaves the first real command to pay what it would have anyway. Never throws.</remarks>
+    public void Warm(CancellationToken cancellationToken = default)
+    {
+        if (!Runner.EnsureLocated().Found) return;
+        try { ReadInfoFresh(cancellationToken); }
+        catch { /* warming is a courtesy, never a failure */ }
+    }
+
     /// <summary>
     /// Read <c>android info</c>, from the cache when the CLI executable hasn't changed since it was last
     /// read (<see cref="CliInfoCache"/>) — this is the one check slow enough to be worth caching, since it

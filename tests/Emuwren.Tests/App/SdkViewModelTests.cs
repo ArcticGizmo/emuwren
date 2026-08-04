@@ -55,6 +55,16 @@ public class SdkViewModelTests
         Assert.False(vm.IsLoading, "the page never finished loading");
     }
 
+    /// <summary>Backdate the on-disk cache past <see cref="SdkViewModel.FreshFor"/> so the next open treats
+    /// it as stale and refreshes behind it, rather than trusting it as-is.</summary>
+    static void Stale(AppServices services, SdkChannel channel = SdkChannel.Stable)
+    {
+        var cached = services.SdkCache.Read(channel, null);
+        Assert.NotNull(cached);
+        services.SdkCache.Write(cached!.Catalog, channel, null,
+            DateTimeOffset.Now - SdkViewModel.FreshFor - TimeSpan.FromMinutes(1));
+    }
+
     // --- Writing the cache ---
 
     [Fact]
@@ -109,8 +119,9 @@ public class SdkViewModelTests
     {
         using var store = new TempStore();
 
-        var (first, _, _) = Build(store);
+        var (first, firstServices, _) = Build(store);
         await Open(first);
+        Stale(firstServices); // force the second open to actually attempt a refresh
 
         var (second, _, _) = Build(store, cliPresent: false);
         await Open(second);
@@ -129,14 +140,52 @@ public class SdkViewModelTests
     {
         using var store = new TempStore();
 
-        var (first, _, _) = Build(store);
+        var (first, firstServices, _) = Build(store);
         await Open(first);
+        Stale(firstServices); // otherwise the recent cache is trusted and never refreshed
 
         var (second, _, _) = Build(store);
         await Open(second);
 
         Assert.DoesNotContain("cached", second.Summary);
         Assert.False(second.MessageIsError);
+    }
+
+    // --- Freshness gating ---
+
+    [Fact]
+    public async Task A_fresh_cache_is_shown_without_re_reading_the_cli()
+    {
+        using var store = new TempStore();
+
+        var (first, _, _) = Build(store);
+        await Open(first);
+
+        // Opening again moments later must trust the just-written cache and not shell out at all.
+        var (second, services, _) = Build(store);
+        await Open(second);
+
+        Assert.Empty(((RecordingProcessRunner)services.Runner).Calls);
+        Assert.True(second.HasCatalog);
+        Assert.Contains("cached", second.Summary);
+        Assert.False(second.MessageIsError);
+    }
+
+    [Fact]
+    public async Task A_stale_cache_is_refreshed_when_the_page_opens()
+    {
+        using var store = new TempStore();
+
+        var (first, firstServices, _) = Build(store);
+        await Open(first);
+        Stale(firstServices);
+
+        var (second, services, _) = Build(store);
+        await Open(second);
+
+        // Stale enough to be worth re-reading: the CLI was asked, and a good refresh dropped the label.
+        Assert.NotEmpty(((RecordingProcessRunner)services.Runner).Calls);
+        Assert.DoesNotContain("cached", second.Summary);
     }
 
     // --- When a cache doesn't apply ---

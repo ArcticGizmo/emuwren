@@ -138,6 +138,11 @@ public partial class MainWindowViewModel : ViewModelBase
         _services.StateChanged += OnStateChanged;
 
         _ = CheckForUpdatesAsync();
+
+        // Warm the Android CLI's bundled JRE in the background now, so the first time the user opens the SDK
+        // page (or anything else that shells out) it doesn't meet the cold-start wait. Fire-and-forget: it's
+        // a courtesy that no-ops when the CLI isn't installed yet.
+        _ = AppServices.RunAsync(() => _services.Cli.Warm());
     }
 
     // Installing (or tearing down) the essentials flips whether the SDK manager belongs in the nav.

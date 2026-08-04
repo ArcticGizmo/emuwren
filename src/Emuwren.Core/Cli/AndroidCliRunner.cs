@@ -33,6 +33,15 @@ public sealed class AndroidCliRunner(
     /// <summary>The last known location. Call <see cref="Relocate"/> to refresh it.</summary>
     public AndroidCliLocation Location => _location;
 
+    /// <summary>
+    /// Whether the CLI has been launched at least once this session. The first launch pays the cold start —
+    /// <c>android.exe</c> is a launcher that spins up a bundled JRE and loads a ~50 MB jar (§1.7), tens of
+    /// seconds off a cold disk cache — while later launches don't. Drives the SDK page's "Starting the
+    /// Android CLI…" hint, and is why warming the CLI at startup (<see cref="AndroidCliService.Warm"/>) is
+    /// worth doing.
+    /// </summary>
+    public bool HasLaunched { get; private set; }
+
     /// <summary>Re-run discovery and return what was found. Cheap; safe to call whenever state may have changed.</summary>
     public AndroidCliLocation Relocate() => _location = locator.Locate(searchContext());
 
@@ -54,6 +63,9 @@ public sealed class AndroidCliRunner(
     {
         var location = EnsureLocated();
         if (location.ExecutablePath is not { } exe) throw new AndroidCliMissingException();
+
+        // The bundled JRE is about to spin up; from here on this session's launches are warm.
+        HasLaunched = true;
 
         var result = runner.Run(
             exe,

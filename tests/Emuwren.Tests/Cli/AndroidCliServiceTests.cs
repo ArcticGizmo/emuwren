@@ -98,6 +98,37 @@ public class AndroidCliServiceTests : IDisposable
         Assert.Equal("1.0.200", service.ReadInfo().Version);
     }
 
+    [Fact]
+    public void Warm_launches_the_cli_so_a_later_command_is_hot()
+    {
+        var (service, process) = Build();
+
+        Assert.False(service.HasLaunched);
+        service.Warm();
+
+        Assert.True(service.HasLaunched);
+        // The warm-up is a plain `android info` — the cheapest thing that boots the JRE, and it refreshes
+        // the info cache as a free bonus.
+        Assert.Equal(1, InfoCalls(process));
+    }
+
+    [Fact]
+    public void Warm_is_a_silent_no_op_when_the_cli_is_not_installed()
+    {
+        var probe = new FakeFileProbe(); // no android.exe anywhere
+        var process = new RecordingProcessRunner();
+        CliSearchContext Context() => new(null, [_root], @"C:\nope", @"C:\nope");
+        var locator = new AndroidCliLocator(probe);
+        var runner = new AndroidCliRunner(process, locator, new StubSettings(), Context);
+        var service = new AndroidCliService(runner,
+            new AndroidCliInstaller(process, probe, locator, Context), new CliInfoCache(new EmuwrenPaths(_root)));
+
+        service.Warm(); // must not throw
+
+        Assert.False(service.HasLaunched);
+        Assert.Empty(process.Calls);
+    }
+
     public void Dispose()
     {
         try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); } catch { }

@@ -9,6 +9,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.2.1] - 2026-08-04
+
+### Added
+
+- **The SDK page shows whether the CLI is starting up or reading** — a long wait is the tool booting, not a hang.
+
+### Changed
+
+- **The SDK page trusts a recent cache instead of re-fetching** — the 600-package catalogue rarely moves.
+- **The Android CLI is warmed at startup** — so the first SDK open skips its ~20-second cold start.
+
+---
+
 ## [v0.2.0] - 2026-08-04
 
 ### Added
