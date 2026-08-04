@@ -24,6 +24,7 @@ public partial class MainWindowViewModel : ViewModelBase
     readonly HomeViewModel _home;
     readonly SdkViewModel _sdk;
     readonly EmulatorsViewModel _emulators;
+    readonly ProjectsViewModel _projects;
     readonly TeardownViewModel _teardown;
 
     /// <summary>Whether the SDK manager belongs in the nav — platform-tools + emulator installed.</summary>
@@ -93,15 +94,16 @@ public partial class MainWindowViewModel : ViewModelBase
         _home = new HomeViewModel(services, _nav);
         _sdk = new SdkViewModel(services, _nav);
         _emulators = new EmulatorsViewModel(services, _nav);
+        _projects = new ProjectsViewModel(services, _nav);
         _teardown = new TeardownViewModel(services, _nav);
         Settings = new SettingsViewModel(services);
         About = new AboutViewModel();
 
-        _nav.Configure(Navigate, _home, _sdk, _emulators, Settings);
+        _nav.Configure(Navigate, _home, _sdk, _emulators, _projects, Settings);
 
         // Settings + About are navigable (so they get active-state highlighting) but live in the
         // bottom nav slot rather than the workflow list, so they're not in NavItems.
-        Pages = [_home, _sdk, _emulators, _teardown, Settings, About];
+        Pages = [_home, _sdk, _emulators, _projects, _teardown, Settings, About];
 
         // Seed the nav from the cheap ANDROID_HOME-bound estimate so an already-set-up machine shows the SDK
         // manager immediately; Home's first refresh then confirms it (and covers the case where the packages
@@ -158,11 +160,11 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         NavItems.Clear();
         NavItems.Add(_home);
-        if (_sdkUnlocked)
-        {
-            NavItems.Add(new NavHeaderViewModel("Manage"));
-            NavItems.Add(_sdk);
-        }
+        // "Manage" always holds Projects; the SDK manager joins it only once platform-tools and the emulator
+        // are installed (the full 600-package catalogue is noise before then).
+        NavItems.Add(new NavHeaderViewModel("Manage"));
+        if (_sdkUnlocked) NavItems.Add(_sdk);
+        NavItems.Add(_projects);
         NavItems.Add(new NavHeaderViewModel("Run"));
         NavItems.Add(_emulators);
         // Its own section at the bottom, away from the everyday pages — it undoes setup and can't

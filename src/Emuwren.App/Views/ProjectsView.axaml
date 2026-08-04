@@ -1,0 +1,173 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+             x:Class="Emuwren.App.Views.ProjectsView"
+             x:DataType="vm:ProjectsViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="ListBoxItem">
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid Margin="32,28,32,24" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+
+        <!-- Header -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Spacing="3">
+                <TextBlock Classes="pagetitle" Text="Projects" />
+                <TextBlock Classes="help"
+                           Text="A project is the set of emulators a codebase needs, stored in an emuwren.json you commit to the repo. Copy devices in, export, and a teammate can import the lot." />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="secondary" Content="New project…" VerticalAlignment="Top"
+                    Command="{Binding BeginCreateCommand}" />
+            <Button Grid.Column="2" Classes="secondary" Content="Open…" VerticalAlignment="Top"
+                    Command="{Binding OpenCommand}" />
+        </Grid>
+
+        <!-- List + detail -->
+        <Grid Grid.Row="1" ColumnDefinitions="320,*" ColumnSpacing="14">
+
+            <Border Grid.Column="0" Classes="panel" Padding="8,10">
+                <DockPanel LastChildFill="True">
+
+                    <!-- New-project inline form -->
+                    <Border DockPanel.Dock="Top" IsVisible="{Binding IsCreating}" Margin="4,2,4,10"
+                            Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="12,12"
+                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="field" FontWeight="SemiBold" Text="New project" />
+                            <TextBox Text="{Binding NewName}" PlaceholderText="project name, e.g. acme-web"
+                                     ToolTip.Tip="Becomes the AVD-name prefix — letters, digits, dots, underscores and hyphens." />
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Button Classes="primary" Content="Choose location…"
+                                        Command="{Binding CreateCommand}" />
+                                <Button Classes="secondary" Content="Cancel"
+                                        Command="{Binding CancelCreateCommand}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <ListBox ItemsSource="{Binding Projects}" SelectedItem="{Binding Selected}"
+                             Background="Transparent" BorderThickness="0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ProjectItemViewModel">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TitleBrush}" />
+                                    <TextBlock Text="{Binding Subtitle}" FontSize="11"
+                                               Foreground="{StaticResource MutedBrush}" TextWrapping="NoWrap"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Detail -->
+            <Border Grid.Column="1" Classes="panel" Padding="0">
+                <Panel>
+                    <!-- No projects at all -->
+                    <StackPanel IsVisible="{Binding !HasProjects}" Spacing="14"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Classes="help" HorizontalAlignment="Center"
+                                   Text="No projects yet." />
+                        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                            <Button Classes="primary" Content="New project…"
+                                    Command="{Binding BeginCreateCommand}" />
+                            <Button Classes="secondary" Content="Open an emuwren.json…"
+                                    Command="{Binding OpenCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Projects exist, none picked -->
+                    <TextBlock Classes="help" Margin="18" VerticalAlignment="Top"
+                               IsVisible="{Binding HasProjects}"
+                               Text="Select a project." />
+
+                    <Grid IsVisible="{Binding HasSelection}" RowDefinitions="Auto,*" Margin="20,18">
+
+                        <!-- Title + actions -->
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                            <StackPanel Grid.Column="0" Spacing="3">
+                                <TextBlock Text="{Binding Selected.Name}" Classes="pagetitle" FontSize="18" />
+                                <SelectableTextBlock Text="{Binding Selected.PathDisplay}" Classes="mono"
+                                                     FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Classes="secondary" Content="Export"
+                                    VerticalAlignment="Top" IsEnabled="{Binding Selected.IsHealthy}"
+                                    Command="{Binding ExportCommand}" />
+                            <Button Grid.Column="2" Classes="danger" Content="Remove"
+                                    VerticalAlignment="Top"
+                                    ToolTip.Tip="Remove from this list — the emuwren.json on disk is left alone"
+                                    Command="{Binding ForgetCommand}" CommandParameter="{Binding Selected}" />
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0">
+                            <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
+
+                                <!-- Unreadable file -->
+                                <Border IsVisible="{Binding !Selected.IsHealthy}"
+                                        Background="#1AF87171" CornerRadius="8" Padding="14,12"
+                                        BorderBrush="{StaticResource DangerBrush}" BorderThickness="1">
+                                    <TextBlock Classes="field" TextWrapping="Wrap" Text="{Binding Selected.Subtitle}" />
+                                </Border>
+
+                                <!-- Empty project: point at where devices come from (Emulators page, M3). -->
+                                <Border IsVisible="{Binding Selected.IsEmpty}"
+                                        Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="14,12"
+                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Classes="help" TextWrapping="Wrap"
+                                                   Text="This project has no emulators yet. Copy devices into it from the Emulators page, then export." />
+                                        <Button Classes="secondary" Content="Go to Emulators"
+                                                HorizontalAlignment="Left"
+                                                Command="{Binding GoToEmulatorsCommand}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Emulators in the project -->
+                                <StackPanel Spacing="10" IsVisible="{Binding Selected.IsHealthy}">
+                                    <TextBlock Classes="phead" Text="EMULATORS" />
+                                    <ItemsControl ItemsSource="{Binding Selected.Emulators}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ProjectEmulatorRowViewModel">
+                                                <Border Background="{StaticResource PanelBgBrush}" CornerRadius="8"
+                                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                        Padding="14,10" Margin="0,0,0,8">
+                                                    <Grid ColumnDefinitions="*,Auto">
+                                                        <StackPanel Grid.Column="0" Spacing="2">
+                                                            <TextBlock Text="{Binding DisplayName}" Classes="field"
+                                                                       FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Physical}" Classes="mono"
+                                                                       FontSize="11"
+                                                                       Foreground="{StaticResource MutedBrush}" />
+                                                            <TextBlock Text="{Binding Summary}" Classes="help"
+                                                                       FontSize="11" />
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Packages}"
+                                                                   Classes="mono" FontSize="11"
+                                                                   VerticalAlignment="Center"
+                                                                   Foreground="{StaticResource FaintBrush}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Panel>
+            </Border>
+        </Grid>
+
+        <!-- Status -->
+        <TextBlock Grid.Row="2" Classes="status" Classes.err="{Binding MessageIsError}"
+                   Classes.ok="{Binding !MessageIsError}"
+                   Text="{Binding Message}" FontSize="13" TextWrapping="Wrap"
+                   IsVisible="{Binding HasMessage}" />
+    </Grid>
+</UserControl>
