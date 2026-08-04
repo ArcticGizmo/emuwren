@@ -66,6 +66,38 @@ internal static class HeadlessRenderer
 
                     Capture(vm, Path.Combine(outDir, $"main_{page.Title.ToLowerInvariant()}.png"));
 
+                    // The Projects detail: pose a selected project so the detail pane renders (and the
+                    // "pick a project" hint correctly steps aside). Written to a temp file and loaded, then
+                    // removed — the renderer never touches the real settings store or its known-projects list.
+                    if (page is ProjectsViewModel projects)
+                    {
+                        var tempDir = Path.Combine(Path.GetTempPath(), "emuwren-render-" + Guid.NewGuid().ToString("N"));
+                        Directory.CreateDirectory(tempDir);
+                        var projectPath = Path.Combine(tempDir, "emuwren.json");
+                        try
+                        {
+                            var project = Core.Projects.Project.Empty("my-first-project").WithEmulator(
+                                new Core.Projects.ProjectEmulator("pixel_7_api34", "Pixel 7 · API 34", "pixel_7",
+                                    "system-images/android-34/google_apis_playstore/x86_64", "34", "x86_64", true,
+                                    new Core.Emulator.AvdHardware(2048, 256, 4, 1080, 2400, 420, "auto", false),
+                                    ["system-images/android-34/google_apis_playstore/x86_64", "platforms/android-34"]));
+                            Core.Projects.ProjectStore.Write(projectPath, project);
+
+                            projects.Projects.Add(ProjectItemViewModel.Load(projectPath));
+                            projects.Selected = projects.Projects[0];
+                            Capture(vm, Path.Combine(outDir, "main_projects_detail.png"));
+
+                            // The "define an emulator" form — BeginDefine only sets state, no I/O.
+                            projects.BeginDefineCommand.Execute(null);
+                            Capture(vm, Path.Combine(outDir, "main_projects_define.png"));
+                            projects.CancelDefineCommand.Execute(null);
+                        }
+                        finally
+                        {
+                            try { Directory.Delete(tempDir, recursive: true); } catch { /* best-effort */ }
+                        }
+                    }
+
                     // A second Teardown frame with the "processes locking your virtual devices" panel
                     // populated. Posed directly with representative holders — an emulator and an IDE — rather
                     // than found on this machine, and the Kill callback is a no-op, so this renders the panel

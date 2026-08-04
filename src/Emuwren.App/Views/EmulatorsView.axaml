@@ -25,6 +25,20 @@
         <Style Selector="TextBlock.issue.err">
             <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
         </Style>
+        <!-- Project tag: a pink-outlined pill, matching the Projects section's accent. -->
+        <Style Selector="Border.projectchip">
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="#73FF5FB0" />
+            <Setter Property="Background" Value="#1AFF5FB0" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.projectchip TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource DevBrush}" />
+            <Setter Property="FontSize" Value="10" />
+        </Style>
     </UserControl.Styles>
 
     <Grid Margin="32,28,32,24" RowDefinitions="Auto,*,Auto" RowSpacing="14">
@@ -105,6 +119,9 @@
                                                Foreground="{StaticResource MutedBrush}" />
                                     <TextBlock Text="{Binding StateLabel}" FontSize="11"
                                                Foreground="{Binding StateBrush}" />
+                                    <Border Classes="projectchip" Margin="0,3,0,0" IsVisible="{Binding HasProject}">
+                                        <TextBlock Text="{Binding ProjectLabel}" />
+                                    </Border>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -134,7 +151,12 @@
                         <!-- Title + top-right Edit / Delete -->
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
                             <StackPanel Grid.Column="0" Spacing="3">
-                                <TextBlock Text="{Binding Selected.DisplayName}" Classes="pagetitle" FontSize="18" />
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Text="{Binding Selected.DisplayName}" Classes="pagetitle" FontSize="18" />
+                                    <Border Classes="projectchip" IsVisible="{Binding Selected.HasProject}">
+                                        <TextBlock Text="{Binding Selected.ProjectLabel}" />
+                                    </Border>
+                                </StackPanel>
                                 <TextBlock Text="{Binding Selected.Summary}" Classes="help" />
                                 <TextBlock Text="{Binding Selected.StateLabel}" Classes="field"
                                            Foreground="{Binding Selected.StateBrush}" />

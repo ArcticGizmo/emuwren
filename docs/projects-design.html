@@ -1,0 +1,568 @@
+<title>Emuwren — Projects design brief</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ground: #141419;
+    --ground-2: #101015;
+    --panel: #1F1F2A;
+    --raised: #262635;
+    --border: #2D2D3C;
+    --ink: #E1E1EB;
+    --title: #F5F5FA;
+    --muted: #8C8CA0;
+    --faint: #65657A;
+    --blue: #60A5FA;
+    --pink: #FF5FB0;
+    --green: #4ADE80;
+    --amber: #FBBF24;
+    --red: #F87171;
+
+    --sans: system-ui, "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SF Mono", Consolas, monospace;
+
+    --edge: 12px;
+    --measure: 68ch;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 620px at 78% -8%, #20202e 0%, rgba(32,32,46,0) 60%),
+      radial-gradient(900px 520px at 0% 4%, #1a1420 0%, rgba(26,20,32,0) 55%),
+      var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 28px 96px; }
+
+  /* Reading column — prose stays narrow; mockups break out wide. */
+  .col { max-width: var(--measure); }
+
+  a { color: var(--blue); text-underline-offset: 3px; }
+
+  h1, h2, h3 { color: var(--title); text-wrap: balance; line-height: 1.15; margin: 0; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--pink);
+    margin: 0 0 18px;
+  }
+
+  /* ---- Header ---- */
+  header { padding: 84px 0 34px; }
+  header h1 {
+    font-size: clamp(42px, 8vw, 76px);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+  header h1 .glyph { color: var(--pink); }
+  .thesis {
+    max-width: 44ch;
+    margin: 22px 0 0;
+    font-size: clamp(19px, 2.5vw, 23px);
+    line-height: 1.45;
+    color: var(--ink);
+  }
+  .thesis b { color: var(--title); font-weight: 650; }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: 10px;
+    margin-top: 30px;
+    font-family: var(--mono); font-size: 12.5px; color: var(--muted);
+  }
+  .meta span {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 5px 12px;
+    background: rgba(255,255,255,0.015);
+  }
+  .meta span b { color: var(--ink); font-weight: 600; }
+
+  /* ---- Sections ---- */
+  section { padding: 40px 0 8px; border-top: 1px solid var(--border); margin-top: 44px; }
+  section > .eyebrow { color: var(--muted); }
+  h2 { font-size: clamp(26px, 4vw, 34px); font-weight: 750; letter-spacing: -0.02em; }
+  section p { margin: 18px 0; }
+  p .m { font-family: var(--mono); font-size: 0.9em; color: var(--title); background: rgba(96,165,250,0.10);
+         border: 1px solid rgba(96,165,250,0.22); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+  .lead { font-size: 18.5px; }
+  strong { color: var(--title); font-weight: 650; }
+
+  .pull {
+    margin: 30px 0;
+    padding: 20px 24px;
+    border-left: 3px solid var(--pink);
+    background: linear-gradient(90deg, rgba(255,95,176,0.08), rgba(255,95,176,0));
+    border-radius: 0 var(--edge) var(--edge) 0;
+    font-size: 18px; color: var(--title);
+  }
+
+  /* ---- Mock window ---- */
+  .mock {
+    margin: 26px 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: linear-gradient(180deg, #1b1b24, var(--ground-2));
+    box-shadow: 0 24px 60px -34px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.03);
+    overflow: hidden;
+  }
+  .mock-cap {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+    font-family: var(--mono); font-size: 12px; color: var(--faint);
+    background: rgba(0,0,0,0.18);
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+  .mock-cap .t { margin-left: 8px; letter-spacing: 0.02em; }
+
+  .app { display: grid; grid-template-columns: 172px 1fr; min-height: 300px; }
+  .rail { border-right: 1px solid var(--border); padding: 16px 12px; background: rgba(0,0,0,0.12); }
+  .brand { font-weight: 800; color: var(--title); letter-spacing: -0.02em; padding: 4px 8px 2px; }
+  .brand .dev { color: var(--pink); font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; margin-left: 4px; }
+  .rail .grp { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+               color: var(--faint); margin: 18px 8px 6px; }
+  .nav { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
+         color: var(--muted); font-size: 14px; }
+  .nav.on { background: var(--raised); color: var(--title); }
+  .nav.new { color: var(--ink); }
+  .nav .pip { width: 6px; height: 6px; border-radius: 50%; background: var(--pink); margin-left: auto; }
+  .nav.danger { color: var(--red); }
+
+  .body { padding: 20px 22px; }
+  .body h4 { margin: 0 0 3px; color: var(--title); font-size: 17px; }
+  .body .sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+
+  /* device / project rows */
+  .row {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--panel); margin-bottom: 10px;
+  }
+  .row.sel { border-color: rgba(96,165,250,0.55); background: #1d2333; }
+  .row .grow { min-width: 0; }
+  .row .name { color: var(--title); font-weight: 600; font-size: 14.5px; }
+  .row .meta2 { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+  .row .state { font-size: 12px; color: var(--faint); }
+  .row .state.up { color: var(--green); }
+
+  .chip {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.02em;
+    padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  .chip.project { color: var(--pink); border: 1px solid rgba(255,95,176,0.45); background: rgba(255,95,176,0.08); }
+  .chip.none { color: var(--faint); border: 1px dashed var(--border); }
+
+  .btnrow { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 4px; }
+  .btn {
+    font-family: var(--sans); font-size: 13px; font-weight: 550;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--raised); color: var(--ink); cursor: default;
+  }
+  .btn.primary { background: var(--blue); color: #0B1220; border-color: transparent; font-weight: 650; }
+  .btn.pink { background: rgba(255,95,176,0.10); color: var(--pink); border-color: rgba(255,95,176,0.45); }
+
+  /* reconcile checklist */
+  .check { display: flex; align-items: flex-start; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--border); }
+  .check:last-child { border-bottom: 0; }
+  .badge {
+    flex: none; width: 22px; height: 22px; border-radius: 6px; margin-top: 1px;
+    display: grid; place-items: center; font-size: 13px; font-weight: 700; font-family: var(--mono);
+  }
+  .badge.add { background: rgba(74,222,128,0.14); color: var(--green); }
+  .badge.dl { background: rgba(96,165,250,0.16); color: var(--blue); }
+  .badge.match { background: rgba(140,140,160,0.14); color: var(--muted); }
+  .badge.diff { background: rgba(251,191,36,0.15); color: var(--amber); }
+  .check .txt { min-width: 0; }
+  .check .txt .h { color: var(--title); font-size: 14px; }
+  .check .txt .d { color: var(--muted); font-size: 12.5px; font-family: var(--mono); overflow-wrap: anywhere; }
+  .check .txt .d.warn { color: var(--amber); }
+  .bar { height: 5px; border-radius: 3px; background: var(--border); margin-top: 7px; overflow: hidden; max-width: 260px; }
+  .bar > i { display: block; height: 100%; width: 62%; background: var(--blue); }
+
+  .figcap { font-family: var(--mono); font-size: 12px; color: var(--faint); margin: 10px 2px 0; }
+
+  /* prefix diagram */
+  .prefix {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+    font-family: var(--mono); font-size: clamp(15px, 2.4vw, 20px);
+    margin: 22px 0 6px; padding: 22px; border: 1px solid var(--border);
+    border-radius: var(--edge); background: var(--panel);
+  }
+  .prefix .p { color: var(--pink); }
+  .prefix .u { color: var(--faint); }
+  .prefix .n { color: var(--blue); }
+  .prefix .arrow { color: var(--faint); margin: 0 4px; }
+  .prefix .out { color: var(--title); background: rgba(255,255,255,0.04); padding: 4px 10px; border-radius: 6px;
+                 border: 1px solid var(--border); }
+  .keyline { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 12px; font-family: var(--mono); font-size: 12px; }
+  .keyline span::before { content: "●"; margin-right: 6px; }
+  .keyline .kp::before { color: var(--pink); }
+  .keyline .kn::before { color: var(--blue); }
+  .keyline b { color: var(--ink); font-weight: 600; }
+
+  /* principles */
+  .principles { display: grid; gap: 14px; margin-top: 20px; }
+  .principle { display: grid; grid-template-columns: 40px 1fr; gap: 16px; padding: 18px 20px;
+               border: 1px solid var(--border); border-radius: var(--edge); background: var(--panel); }
+  .principle .no { font-family: var(--mono); font-size: 22px; color: var(--pink); font-weight: 700; line-height: 1; }
+  .principle h3 { font-size: 16.5px; margin-bottom: 5px; }
+  .principle p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  .principle p b { color: var(--ink); }
+
+  /* milestones */
+  .rail-plan { margin-top: 22px; display: grid; gap: 14px; }
+  .ms { position: relative; border: 1px solid var(--border); border-radius: var(--edge);
+        background: linear-gradient(180deg, var(--panel), #1b1b24); padding: 20px 22px 20px 24px; }
+  .ms::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px;
+                background: var(--blue); }
+  .ms.later::before { background: var(--faint); }
+  .ms-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .ms .code { font-family: var(--mono); font-size: 13px; color: var(--blue); font-weight: 700; letter-spacing: 0.04em; }
+  .ms.later .code { color: var(--faint); }
+  .ms h3 { font-size: 18px; }
+  .ms .scope { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--muted);
+               border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; }
+  .ms .goal { margin: 10px 0 12px; color: var(--ink); font-size: 15px; }
+  .ms .out { display: flex; gap: 9px; align-items: baseline; font-size: 13.5px; color: var(--muted); }
+  .ms .out b { color: var(--green); font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em;
+               text-transform: uppercase; flex: none; }
+  .ms.later .out b { color: var(--faint); }
+
+  /* decision callout */
+  .callout { margin-top: 22px; border: 1px solid rgba(251,191,36,0.35); border-radius: var(--edge);
+             background: rgba(251,191,36,0.05); padding: 22px 24px; }
+  .callout .eyebrow { color: var(--amber); margin-bottom: 12px; }
+  .callout h3 { font-size: 18px; margin-bottom: 8px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0 6px; }
+  .opt { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--panel); }
+  .opt .tag { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .opt.rec { border-color: rgba(74,222,128,0.4); }
+  .opt.rec .tag { color: var(--green); }
+  .opt.alt .tag { color: var(--muted); }
+  .opt h4 { margin: 8px 0 6px; color: var(--title); font-size: 15px; }
+  .opt p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+  footer { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--border);
+           font-family: var(--mono); font-size: 12.5px; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+
+  @media (max-width: 640px) {
+    .app { grid-template-columns: 1fr; }
+    .rail { display: none; }
+    .opts { grid-template-columns: 1fr; }
+    .ms .scope { margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ms, .row, .btn { transition: border-color .15s ease, background .15s ease; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">Emuwren · design brief</p>
+    <h1>Projects<span class="glyph">.</span></h1>
+    <p class="thesis">A project is the set of emulators a codebase needs. <b>Author it once, commit
+      <span class="m" style="font-size:.85em">emuwren.json</span>, and a teammate imports the whole set</b> — packages and all.</p>
+    <div class="meta">
+      <span><b>Status</b>&nbsp; Design approved</span>
+      <span><b>Supersedes</b>&nbsp; per-emulator export</span>
+      <span><b>Plan</b>&nbsp; docs/projects-plan.md</span>
+    </div>
+  </header>
+
+  <section>
+    <p class="eyebrow">The idea</p>
+    <h2>Make the project the unit, not the emulator.</h2>
+    <div class="col">
+      <p class="lead">The first cut exported one emulator at a time, which forced an awkward question on every
+        save: <em>add this device to the file, or overwrite it?</em> That friction only existed because the
+        emulator was the thing being exported.</p>
+      <p>Make a <strong>project</strong> the thing instead — a named set of devices — and the question
+        disappears. You export the set; the file <em>is</em> the set. Import runs the other way: it reads the
+        set and makes your machine match it, downloading whatever's missing. And because every device knows
+        which project it came from, the Emulators page stops being an undifferentiated pile of AVDs.</p>
+      <div class="pull">One file per repo, named <span class="m">emuwren.json</span>, committed at the root —
+        a manifest you read and edit, like <span class="m">package.json</span>, not a hidden dotfile.</div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">How it feels · 01</p>
+    <h2>Every device wears its project.</h2>
+    <div class="col">
+      <p>The Emulators page gains a new <strong>Projects</strong> section in the nav and a project chip on each
+        device. One glance tells you the <span class="m">acme-web</span> devices from the
+        <span class="m">checkout-svc</span> ones — and which AVDs belong to nothing in particular.</p>
+    </div>
+
+    <div class="mock" role="img" aria-label="Emulators list with project tags">
+      <div class="mock-cap"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">emuwren — Emulators</span></div>
+      <div class="app">
+        <div class="rail">
+          <div class="brand">emuwren<span class="dev">DEV</span></div>
+          <div class="nav">Home</div>
+          <div class="grp">Manage</div>
+          <div class="nav">SDK</div>
+          <div class="nav new">Projects <span class="pip"></span></div>
+          <div class="grp">Run</div>
+          <div class="nav on">Emulators</div>
+          <div class="grp">Danger</div>
+          <div class="nav danger">Teardown</div>
+        </div>
+        <div class="body">
+          <h4>Virtual devices</h4>
+          <p class="sub">5 devices · 1 running</p>
+          <div class="row sel">
+            <div class="grow">
+              <div class="name">Pixel 7 · API 34</div>
+              <div class="meta2">acme-web_pixel_7_api34 · x86_64 · google_apis_playstore</div>
+            </div>
+            <span class="chip project">acme-web</span>
+            <span class="state up">Running</span>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="name">Pixel 6 · API 33</div>
+              <div class="meta2">acme-web_pixel_6_api33 · x86_64</div>
+            </div>
+            <span class="chip project">acme-web</span>
+            <span class="state">Stopped</span>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="name">Checkout tablet · API 34</div>
+              <div class="meta2">checkout-svc_tablet_api34 · arm64-v8a</div>
+            </div>
+            <span class="chip project">checkout-svc</span>
+            <span class="state">Stopped</span>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="name">Scratch phone</div>
+              <div class="meta2">medium_phone · x86_64</div>
+            </div>
+            <span class="chip none">no project</span>
+            <span class="state">Stopped</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="figcap">The chip is derived, not stored — a device belongs to a project when its name matches one the project expects.</p>
+  </section>
+
+  <section>
+    <p class="eyebrow">How it feels · 02</p>
+    <h2>Author from what you already have.</h2>
+    <div class="col">
+      <p>You rarely start from nothing. The Projects page lets you <strong>copy in devices you've already
+        built</strong> — multi-select on the Emulators page, “Copy into project”, and Emuwren makes a fresh,
+        prefixed AVD from each while leaving your originals alone. Then <strong>Export</strong> writes the
+        whole set to <span class="m">emuwren.json</span> — no per-device prompts, the project is exported as
+        one thing.</p>
+    </div>
+
+    <div class="mock" role="img" aria-label="Project detail with its emulators and export/import actions">
+      <div class="mock-cap"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">emuwren — Projects</span></div>
+      <div class="app">
+        <div class="rail">
+          <div class="brand">emuwren<span class="dev">DEV</span></div>
+          <div class="nav">Home</div>
+          <div class="grp">Manage</div>
+          <div class="nav">SDK</div>
+          <div class="nav on">Projects</div>
+          <div class="grp">Run</div>
+          <div class="nav">Emulators</div>
+          <div class="grp">Danger</div>
+          <div class="nav danger">Teardown</div>
+        </div>
+        <div class="body">
+          <h4>acme-web</h4>
+          <p class="sub">2 emulators · ~/work/acme-web/emuwren.json</p>
+          <div class="row">
+            <div class="grow">
+              <div class="name">Pixel 7 · API 34</div>
+              <div class="meta2">pixel_7_api34 &nbsp;→&nbsp; acme-web_pixel_7_api34</div>
+            </div>
+            <span class="chip project">2 packages</span>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="name">Pixel 6 · API 33</div>
+              <div class="meta2">pixel_6_api33 &nbsp;→&nbsp; acme-web_pixel_6_api33</div>
+            </div>
+            <span class="chip project">2 packages</span>
+          </div>
+          <div class="btnrow" style="margin-top:14px">
+            <span class="btn pink">Copy in device…</span>
+            <span class="btn">Import…</span>
+            <span class="btn primary">Export</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="figcap">Logical name on the left, the prefixed AVD it becomes on the right.</p>
+  </section>
+
+  <section>
+    <p class="eyebrow">How it feels · 03</p>
+    <h2>Import reconciles. It never clobbers.</h2>
+    <div class="col">
+      <p>Opening someone's <span class="m">emuwren.json</span> doesn't blindly write devices — it works out the
+        <strong>difference</strong> between the project and your machine, then shows you the plan before running
+        it behind the usual progress checklist: install the packages you're missing, create the AVDs you don't
+        have. A device you already have that <strong>differs</strong> is flagged for review — never silently
+        reset. This is the <span class="m">npm install</span> contract, not <span class="m">rm -rf</span>.</p>
+    </div>
+
+    <div class="mock" role="img" aria-label="Import reconcile checklist">
+      <div class="mock-cap"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">Import acme-web — reconcile</span></div>
+      <div class="body" style="padding:18px 22px">
+        <div class="check">
+          <div class="badge match">=</div>
+          <div class="txt"><div class="h">platform-tools, emulator — present</div>
+            <div class="d">the essentials are already installed</div></div>
+        </div>
+        <div class="check">
+          <div class="badge dl">↓</div>
+          <div class="txt"><div class="h">Install system-images/android-34/google_apis_playstore/x86_64</div>
+            <div class="d">+ platforms/android-34 · downloading…</div>
+            <div class="bar"><i></i></div></div>
+        </div>
+        <div class="check">
+          <div class="badge add">+</div>
+          <div class="txt"><div class="h">Create acme-web_pixel_7_api34</div>
+            <div class="d">Pixel 7 · 2048 MB · 4 cores · applies saved hardware</div></div>
+        </div>
+        <div class="check">
+          <div class="badge match">=</div>
+          <div class="txt"><div class="h">acme-web_pixel_6_api33 — already matches</div>
+            <div class="d">nothing to do</div></div>
+        </div>
+        <div class="check">
+          <div class="badge diff">!</div>
+          <div class="txt"><div class="h">acme-web_tablet_api34 — differs from the project</div>
+            <div class="d warn">yours: 4096 MB · project: 2048 MB — left as-is, review it yourself</div></div>
+        </div>
+      </div>
+    </div>
+    <p class="figcap">Create what's missing · download what's needed · report what's divergent · touch nothing you've tuned.</p>
+  </section>
+
+  <section>
+    <p class="eyebrow">The naming rule</p>
+    <h2>Prefixed AVDs, so nothing ever collides.</h2>
+    <div class="col">
+      <p>Two projects both wanting a <span class="m">pixel_7_api34</span> would fight over one AVD name. So a
+        project owns its namespace: the on-disk name is the project id, an underscore, then the logical name.
+        Collision-free <em>by construction</em> — and Emuwren never has to guess a name apart, because it only
+        ever builds names forwards and matches them exactly.</p>
+    </div>
+    <div class="prefix">
+      <span class="p">acme-web</span><span class="u">_</span><span class="n">pixel_7_api34</span>
+      <span class="arrow">→</span><span class="out">acme-web_pixel_7_api34</span>
+    </div>
+    <div class="col">
+      <div class="keyline">
+        <span class="kp"><b>project id</b> — the prefix (AVD-safe)</span>
+        <span class="kn"><b>logical name</b> — unique within the project</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">What holds it together</p>
+    <h2>Four principles.</h2>
+    <div class="principles">
+      <div class="principle">
+        <div class="no">1</div>
+        <div><h3>The file is the project.</h3>
+          <p>Emuwren remembers the <b>paths of known project files</b>, not a parallel database that drifts
+            from them. One source of truth, trivially git-shareable — the whole point.</p></div>
+      </div>
+      <div class="principle">
+        <div class="no">2</div>
+        <div><h3>Import reconciles; it never clobbers.</h3>
+          <p>Install what's missing, create what's absent, <b>report what differs</b>. Re-importing after a
+            <span class="m">git pull</span> must never reset a device you've tuned.</p></div>
+      </div>
+      <div class="principle">
+        <div class="no">3</div>
+        <div><h3>The tag is derived.</h3>
+          <p>A device belongs to a project when its name is one the project expects. <b>Nothing is written
+            into the AVD</b> to mark it — so devices made or deleted outside Emuwren just work.</p></div>
+      </div>
+      <div class="principle">
+        <div class="no">4</div>
+        <div><h3>Drift is a later feature.</h3>
+          <p>Edit a device after importing and the file and disk disagree. A <span class="m">git status</span>-style
+            drift view is worth building — <b>but not first</b>. Until then: re-export overwrites, re-import
+            reconciles.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">The plan · six milestones</p>
+    <h2>Each one ships on its own.</h2>
+    <div class="rail-plan">
+      <div class="ms">
+        <div class="ms-top"><span class="code">M1</span><h3>Project file format + model</h3><span class="scope">Core</span></div>
+        <p class="goal">The <span class="m">emuwren.json</span> format reads, writes, prefixes, and validates — fully tested, no UI.</p>
+        <div class="out"><b>Result</b><span>the format exists and is trustworthy.</span></div>
+      </div>
+      <div class="ms">
+        <div class="ms-top"><span class="code">M2</span><h3>Projects page — list · create · open · export</h3><span class="scope">App</span></div>
+        <p class="goal">A new Projects nav section: make a project, see its emulators, export the whole set with no merge prompt.</p>
+        <div class="out"><b>Result</b><span>projects are first-class things you can create and share.</span></div>
+      </div>
+      <div class="ms">
+        <div class="ms-top"><span class="code">M3</span><h3>Membership — reference existing emulators</h3><span class="scope">App + Core</span></div>
+        <p class="goal">“Add to project” from the Emulators page; the prefix/adopt naming choice; a real AVD rename operation.</p>
+        <div class="out"><b>Result</b><span>turn the devices you have into the project's devices.</span></div>
+      </div>
+      <div class="ms">
+        <div class="ms-top"><span class="code">M4</span><h3>Import = reconcile</h3><span class="scope">App + Core</span></div>
+        <p class="goal">Diff project vs machine, preview the plan, then install packages and create AVDs behind the progress checklist. Divergent devices reported, not touched.</p>
+        <div class="out"><b>Result</b><span>a checkout becomes a working set of devices.</span></div>
+      </div>
+      <div class="ms">
+        <div class="ms-top"><span class="code">M5</span><h3>Tags in the Emulators list</h3><span class="scope">App</span></div>
+        <p class="goal">The derived project chip on every device row and detail header, multi-project aware.</p>
+        <div class="out"><b>Result</b><span>you can see, at a glance, what belongs to what.</span></div>
+      </div>
+      <div class="ms later">
+        <div class="ms-top"><span class="code">M6</span><h3>Later — drift · config stamp · polish</h3><span class="scope">Deferred</span></div>
+        <p class="goal">Drift detection with re-apply / re-export, an optional rename-proof <span class="m">config.ini</span> stamp, and hardware re-apply.</p>
+        <div class="out"><b>Not now</b><span>explicitly out of the initial build.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow" style="color:var(--green)">Settled</p>
+    <h2>Copy in — keep your own.</h2>
+    <div class="callout" style="border-color:rgba(74,222,128,0.35);background:rgba(74,222,128,0.05)">
+      <p class="eyebrow" style="color:var(--green)">The naming gap, resolved</p>
+      <h3>You keep <span class="m">pixel_7_api34</span>. The project gets its own <span class="m">acme-web_pixel_7_api34</span>.</h3>
+      <div class="col"><p style="color:var(--muted);margin:10px 0 0">Adding a device to a project doesn't
+        rename or move it — it <strong style="color:var(--ink)">copies the definition into a new, prefixed
+        AVD</strong> and starts clean. Nothing to rename, no override to track, and it's exactly what a
+        teammate's import produces from the same recipe. The one risky piece of the plan — a live AVD rename —
+        drops out entirely.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Emuwren · Projects · design brief</span>
+    <span>proposal — supersedes per-emulator export</span>
+  </footer>
+
+</div>

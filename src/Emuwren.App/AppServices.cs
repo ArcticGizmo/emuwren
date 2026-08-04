@@ -41,6 +41,9 @@ public sealed class AppServices
 
     /// <summary>Last package listing on disk, so the SDK page opens with something on it.</summary>
     public SdkCatalogCache SdkCache { get; }
+
+    /// <summary>The system-image API levels scraped from the last fetch — the "define emulator" dropdown.</summary>
+    public ApiLevelStore ApiLevels { get; }
     public EmulatorService Emulators { get; }
     public AdbService Adb { get; }
     public SdkTools Tools { get; }
@@ -114,8 +117,9 @@ public sealed class AppServices
         // the CLI crashes rather than reporting when something is running out of it. The CLI's own SDK path
         // is the fallback root — with ANDROID_HOME unset the CLI still works, and that's the state the
         // crash was reported from.
+        ApiLevels = new ApiLevelStore(Paths);
         Sdk = new SdkService(cliRunner, Settings,
-            new SdkPackageLocks(AdbServer, Tools, () => Cli.ReadInfo().SdkPath), AdbServer);
+            new SdkPackageLocks(AdbServer, Tools, () => Cli.ReadInfo().SdkPath), AdbServer, ApiLevels);
         SdkCache = new SdkCatalogCache(Paths);
         var avdStore = new AvdStore(avdRoot);
         Emulators = new EmulatorService(cliRunner, Runner, avdStore, Adb, Tools);

@@ -255,6 +255,42 @@ public class EmulatorsViewModelTests
         }
     }
 
+    // --- Project tags (M5) ---
+
+    [Fact]
+    public async Task An_avd_that_belongs_to_a_known_project_is_tagged_with_it()
+    {
+        var (vm, _, home, store) = Build();
+        using (home)
+        using (store)
+        {
+            // A device whose name matches what project "acme-web" expects for its "pixel_7_api34" entry.
+            home.Add("acme-web_pixel_7_api34");
+            home.Add("scratch_phone");
+
+            // Register a project on disk that claims it.
+            var projectPath = Path.Combine(store.Root, "acme-web.emuwren.json");
+            var project = Core.Projects.Project.Empty("acme-web").WithEmulator(
+                new Core.Projects.ProjectEmulator("pixel_7_api34", "Pixel 7", "medium_phone",
+                    "system-images/android-34/google_apis/x86_64", "34", "x86_64", false,
+                    new AvdHardware(2048, 256, 4, 1080, 2400, 420, "auto", false),
+                    ["system-images/android-34/google_apis/x86_64", "platforms/android-34"]));
+            Core.Projects.ProjectStore.Write(projectPath, project);
+            // Persist the known-project path via the same store the view-model reads from.
+            new Core.Settings.FileSettingsStore(new Core.Store.EmuwrenPaths(store.Root))
+                .Save(new Core.Settings.EmuwrenSettings { KnownProjects = [projectPath] });
+
+            await Select(vm, "acme-web_pixel_7_api34");
+
+            var tagged = vm.Avds.First(a => a.Name == "acme-web_pixel_7_api34");
+            Assert.True(tagged.HasProject);
+            Assert.Equal("acme-web", tagged.ProjectLabel);
+
+            var untagged = vm.Avds.First(a => a.Name == "scratch_phone");
+            Assert.False(untagged.HasProject);
+        }
+    }
+
     // --- Advanced config.ini editor ---
 
     [Fact]

@@ -4,8 +4,9 @@ using Emuwren.App.ViewModels;
 namespace Emuwren.Tests.App;
 
 /// <summary>
-/// The nav gate: the SDK manager (and its "Manage" heading) appears only once platform-tools and the
-/// emulator are installed. Driven entirely off a fake file probe, so nothing reads the real SDK.
+/// The nav gate: the SDK manager appears only once platform-tools and the emulator are installed. The
+/// "Manage" heading is always present now — it also holds the Projects page, which isn't gated. Driven
+/// entirely off a fake file probe, so nothing reads the real SDK.
 /// </summary>
 public class MainWindowViewModelTests
 {
@@ -37,6 +38,9 @@ public class MainWindowViewModelTests
     static bool HasManageHeader(MainWindowViewModel vm)
         => vm.NavItems.OfType<NavHeaderViewModel>().Any(h => h.Label == "Manage");
 
+    static bool HasProjectsNav(MainWindowViewModel vm)
+        => vm.NavItems.OfType<ProjectsViewModel>().Any();
+
     [Fact]
     public void The_sdk_manager_is_hidden_until_the_essentials_are_installed()
     {
@@ -44,9 +48,21 @@ public class MainWindowViewModelTests
         using (store)
         {
             Assert.False(HasSdkNav(vm));
-            Assert.False(HasManageHeader(vm));
             // The everyday pages are still there.
             Assert.Contains(vm.NavItems.OfType<EmulatorsViewModel>(), _ => true);
+        }
+    }
+
+    [Fact]
+    public void Projects_and_its_manage_heading_are_present_even_before_the_essentials()
+    {
+        var (vm, _, _, store) = Build(essentialsInstalled: false);
+        using (store)
+        {
+            // Projects doesn't need the SDK to author or open, so it lives under a "Manage" heading that's
+            // always there — the SDK manager just joins it later.
+            Assert.True(HasManageHeader(vm));
+            Assert.True(HasProjectsNav(vm));
         }
     }
 

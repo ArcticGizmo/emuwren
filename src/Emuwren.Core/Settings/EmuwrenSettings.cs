@@ -41,6 +41,13 @@ public sealed class EmuwrenSettings
     public const int MinLogcatBufferLines = 100;
     public const int MaxLogcatBufferLines = 200_000;
 
+    /// <summary>
+    /// Absolute paths of the <c>emuwren.json</c> project files the Projects page remembers. Just a list of
+    /// where the files are — the files themselves are the projects (see <c>docs/projects-plan.md</c>), so
+    /// this holds no project data, only the breadcrumbs back to them.
+    /// </summary>
+    public List<string> KnownProjects { get; set; } = [];
+
     public EmuwrenSettings Clone() => new()
     {
         ShowChangelogOnUpdate = ShowChangelogOnUpdate,
@@ -48,5 +55,6 @@ public sealed class EmuwrenSettings
         Channel = Channel,
         SdkPathOverride = SdkPathOverride,
         LogcatBufferLines = LogcatBufferLines,
+        KnownProjects = [.. KnownProjects],
     };
 }

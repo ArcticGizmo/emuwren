@@ -9,6 +9,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.2.0] - 2026-08-04
+
+### Added
+
+- **Projects** — the set of emulators a codebase needs, saved to an `emuwren.json` you commit to the repo.
+- **Define an emulator for any API level** — you don't need the system image installed first, so a whole
+  project can be authored before downloading anything.
+- **Copy in devices you already have** — each becomes a prefixed `<project>_<name>` AVD, your originals
+  left alone.
+- **Import a project** — installs the missing SDK packages and creates the devices, behind the usual
+  progress checklist. A device you've already tuned that *differs* is flagged, never overwritten.
+- **Edit or remove emulator definitions**, the API list pulled from the SDK manager's catalogue.
+- **Every device wears its project** — a chip in the Emulators list says which one it's from.
+
+---
+
 ## [v0.1.4] - 2026-08-03
 
 ### Added

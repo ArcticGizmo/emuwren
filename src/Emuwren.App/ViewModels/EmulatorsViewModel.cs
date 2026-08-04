@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using Emuwren.Core.Cli;
 using Emuwren.Core.Emulator;
 using Emuwren.Core.Operations;
+using Emuwren.Core.Projects;
 // DiskFootprint only measures a directory — it performs no teardown, and nothing here may.
 using Emuwren.Core.Teardown;
 
@@ -357,8 +358,17 @@ public partial class EmulatorsViewModel : PageViewModel, IOperationHost
             var statuses = await AppServices.RunAsync(() => _services.Emulators.List());
             var strays = await AppServices.RunAsync(() => _services.Emulators.Unmatched());
 
+            // Which known project(s) each device belongs to — derived from its name, so nothing is stored on
+            // the AVD. Reading the project files is cheap disk I/O; a missing/corrupt one is just skipped.
+            var tagIndex = await AppServices.RunAsync(() => ProjectTagIndex.Build(
+                _services.Settings.Get().KnownProjects
+                    .Select(ProjectStore.Read)
+                    .Where(p => p is not null)
+                    .Select(p => p!)));
+
             Avds.Clear();
-            foreach (var status in statuses) Avds.Add(new AvdViewModel(status));
+            foreach (var status in statuses)
+                Avds.Add(new AvdViewModel(status, ProjectTagIndex.For(tagIndex, status.Avd.Name)));
             OnPropertyChanged(nameof(HasAvds));
             OnPropertyChanged(nameof(ShowSelectPrompt));
 

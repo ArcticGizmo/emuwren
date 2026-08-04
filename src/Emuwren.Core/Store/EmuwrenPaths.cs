@@ -16,6 +16,12 @@ public interface IEmuwrenPaths
     /// <summary>Cached SDK catalogue, so the SDK page can render before the CLI has been re-queried.</summary>
     string SdkCacheFile { get; }
 
+    /// <summary>
+    /// The system-image API levels scraped from the last package fetch — a tiny list the Projects "define
+    /// emulator" dropdown reads without re-deriving the whole catalogue.
+    /// </summary>
+    string ApiLevelsFile { get; }
+
     /// <summary>Cached <c>android info</c>, so Home's checks don't pay the CLI's ~1s JRE launch every load.</summary>
     string CliInfoCacheFile { get; }
 
@@ -37,6 +43,7 @@ public sealed class EmuwrenPaths : IEmuwrenPaths
     public string Root { get; }
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string SdkCacheFile => Path.Combine(Root, "sdk-catalog.json");
+    public string ApiLevelsFile => Path.Combine(Root, "api-levels.json");
     public string CliInfoCacheFile => Path.Combine(Root, "cli-info.json");
     public string CapturesDir => Path.Combine(Root, "captures");
 }

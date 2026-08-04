@@ -42,7 +42,8 @@ public sealed class SdkService(
     AndroidCliRunner cli,
     ISettingsStore settings,
     SdkPackageLocks? locks = null,
-    AdbServerGuard? adbServer = null)
+    AdbServerGuard? adbServer = null,
+    ApiLevelStore? apiLevels = null)
 {
     /// <summary>Step ids the progress checklist reports against.</summary>
     public const string StepList = "sdk:list";
@@ -67,7 +68,18 @@ public sealed class SdkService(
         if (pattern is { Length: > 0 }) args.Add(pattern);
 
         var output = cli.Run(args, cancellationToken);
-        return new SdkCatalog(SdkPackageParser.Parse(output.Lines));
+        var catalog = new SdkCatalog(SdkPackageParser.Parse(output.Lines));
+
+        // Scrape the system-image API levels off any full listing and persist them, so the "define emulator"
+        // dropdown has a cheap, up-to-date source. Only a full listing (no pattern) is representative — a
+        // filtered search would otherwise overwrite the list with a handful.
+        if (includeAvailable && pattern is null && apiLevels is not null)
+        {
+            var levels = catalog.SystemImageApiLabels;
+            if (levels.Count > 0) apiLevels.Write(levels);
+        }
+
+        return catalog;
     }
 
     /// <summary>The row every package operation opens with. See <see cref="StopAdbServer"/> for why.</summary>

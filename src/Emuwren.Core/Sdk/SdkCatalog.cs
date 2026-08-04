@@ -68,8 +68,18 @@ public sealed class SdkCatalog(IReadOnlyList<SdkPackage> packages)
             .ToArray();
 
     /// <summary>Every API label present, newest first (codenames before numbers).</summary>
-    public IReadOnlyList<string> ApiLabels =>
-        Packages.Where(p => p.ApiLabel is { Length: > 0 })
+    public IReadOnlyList<string> ApiLabels => ApiLabelsIn(Packages);
+
+    /// <summary>
+    /// The API labels that actually have a system image, newest first — what the "define an emulator"
+    /// dropdown offers, since defining picks a system image. A subset of <see cref="ApiLabels"/> (which also
+    /// counts platforms and sources).
+    /// </summary>
+    public IReadOnlyList<string> SystemImageApiLabels =>
+        ApiLabelsIn(Packages.Where(p => string.Equals(p.Category, "system-images", StringComparison.OrdinalIgnoreCase)));
+
+    static IReadOnlyList<string> ApiLabelsIn(IEnumerable<SdkPackage> packages) =>
+        packages.Where(p => p.ApiLabel is { Length: > 0 })
             .Select(p => (Label: p.ApiLabel!, p.ApiOrder, p.ApiIsPreRelease))
             .Distinct()
             .OrderBy(x => x.ApiOrder.HasValue ? 1 : 0)          // codenames first — they're pre-release
