@@ -94,6 +94,8 @@ emuwren teardown-status   # what teardown would find; exits with the count of av
 emuwren render <dir>      # every page, both emulator tabs, the changelog and the checklist, to PNG
 ```
 
+The same `doctor` report is available inside the app from **Home → Run doctor**, with a Copy button.
+
 > There is deliberately **no** `emuwren teardown`. Teardown only runs from a click in the app, with a typed
 > confirmation — see [CLAUDE.md](CLAUDE.md#-the-teardown-page-must-never-be-automation-tested).
 

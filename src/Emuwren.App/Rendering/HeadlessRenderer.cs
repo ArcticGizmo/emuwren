@@ -173,6 +173,7 @@ internal static class HeadlessRenderer
                 RenderCreateAvdForm(outDir, services);
                 RenderCreateAvdModal(outDir);
                 RenderDebugWindow(outDir, services);
+                RenderDoctorWindow(outDir, services);
                 RenderUpdateButton(outDir, services);
             }
             finally
@@ -188,6 +189,53 @@ internal static class HeadlessRenderer
             Console.Error.WriteLine($"headless render failed: {ex.Message}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// The doctor window from Home's "Run doctor". The report is posed from a hand-built plan rather than
+    /// this machine's, so no real user paths end up in the capture — and posed in the state the window
+    /// exists for: an SDK the CLI reports that differs from the folder Home probes.
+    /// </summary>
+    static void RenderDoctorWindow(string outDir, AppServices services)
+    {
+        var env = new Core.Env.EnvironmentReport(@"D:\Android\Sdk", Core.Env.VariableScope.User, true, true, null,
+            Core.Env.VariableScope.NotSet, true, null);
+        var report = new Core.Doctor.DoctorReport(
+        [
+            new("cli.installed", "Android CLI", Core.Doctor.CheckState.Ok, "v1.1.17123800, installed at",
+                Path: @"C:\Users\you\AppData\Local\Microsoft\WinGet\Packages\Google.AndroidCLI\android.exe"),
+            new("env.androidHome", "ANDROID_HOME", Core.Doctor.CheckState.Ok, "Set for you, to:",
+                Path: @"D:\Android\Sdk"),
+            new("env.platformTools", "platform-tools on your PATH", Core.Doctor.CheckState.Problem,
+                "Not on your PATH, so adb won't be found from a terminal."),
+            new("java.runtime", "Java runtime", Core.Doctor.CheckState.Ok, "Eclipse Temurin 21.0.13 on your PATH, at:",
+                Path: @"C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot\bin\java.exe"),
+        ],
+        Core.Cli.AndroidCliLocation.Missing,
+        new Core.Cli.AndroidCliInfo(@"C:\Users\you\AppData\Local\Android\Sdk", "1.1.17123800", "1.1.17123800"),
+        env,
+        @"C:\Users\you\AppData\Local\Android\Sdk");
+        var plan = new Core.Setup.SetupPlan([], report, false)
+        {
+            Detection = new Core.Setup.SdkDetection(@"D:\Android\Sdk", Core.Setup.SdkRootSource.AndroidHome,
+                AdbFound: false, EmulatorFound: false, SystemImageCount: 0),
+        };
+
+        var doctor = new DoctorViewModel(services)
+        {
+            Report = Core.Doctor.DoctorReportText.Format(plan,
+            [
+                "Emuwren v0.2.2 on Microsoft Windows 10.0.26200",
+                "Architecture: X64 (Emuwren running as X64)",
+                "Generated 2026-12-08 10:30",
+            ]),
+        };
+
+        var window = new DoctorWindow { DataContext = doctor };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "doctor_window.png"));
+        window.Close();
     }
 
     /// <summary>The "what's new" window (the post-update popup / About viewer), over the real changelog.</summary>

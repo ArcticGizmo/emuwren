@@ -64,6 +64,39 @@ public sealed record SetupStep(
     public bool HasDetails => DetailChecks.Count > 0;
 }
 
+/// <summary>Where an SDK root came from — the precedence <see cref="SetupService"/> resolves it by.</summary>
+public enum SdkRootSource
+{
+    /// <summary>Nothing to probe: no override, no <c>ANDROID_HOME</c>, and the CLI didn't report a path.</summary>
+    None,
+
+    /// <summary>The SDK path override in Settings.</summary>
+    Override,
+
+    /// <summary>The effective <c>ANDROID_HOME</c>.</summary>
+    AndroidHome,
+
+    /// <summary>The path <c>android info</c> reports, used while <c>ANDROID_HOME</c> isn't set yet.</summary>
+    CliReported,
+}
+
+/// <summary>
+/// What the setup flow looked at on disk to decide the install steps — kept so the doctor report can show it.
+/// "The installer said success but the step won't tick" is always this root disagreeing with where the CLI
+/// put the packages, and nothing else on screen says which folder was probed.
+/// </summary>
+/// <param name="Root">The SDK root probed, or null when there was nothing to probe.</param>
+/// <param name="Source">Where <paramref name="Root"/> came from.</param>
+/// <param name="AdbFound"><c>platform-tools\adb.exe</c> exists under the root.</param>
+/// <param name="EmulatorFound"><c>emulator\emulator.exe</c> exists under the root.</param>
+/// <param name="SystemImageCount">System images found under the root.</param>
+public sealed record SdkDetection(
+    string? Root,
+    SdkRootSource Source,
+    bool AdbFound,
+    bool EmulatorFound,
+    int SystemImageCount);
+
 /// <summary>The whole guided flow: the steps in order, plus the raw report the actions need.</summary>
 /// <param name="Steps">Every step, in the order it should be shown (including <see cref="SetupStepStatus.Hidden"/> ones).</param>
 /// <param name="Report">The doctor report the plan was built from — the fixes read their raw data from it.</param>
@@ -71,6 +104,9 @@ public sealed record SetupStep(
 /// the signal the shell uses to reveal the SDK manager in the nav.</param>
 public sealed record SetupPlan(IReadOnlyList<SetupStep> Steps, DoctorReport Report, bool EssentialsInstalled)
 {
+    /// <summary>What was probed on disk to decide the install steps. Null for a plan built by hand.</summary>
+    public SdkDetection? Detection { get; init; }
+
     /// <summary>The steps actually shown — everything that isn't <see cref="SetupStepStatus.Hidden"/>.</summary>
     public IReadOnlyList<SetupStep> Visible =>
         Steps.Where(s => s.Status != SetupStepStatus.Hidden).ToArray();

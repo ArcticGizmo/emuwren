@@ -20,9 +20,14 @@ public partial class MainWindow : Window
                 vm.ConfirmPathChangeRequested += ShowConfirmPathChange;
                 vm.RecommendSystemImageRequested += ShowRecommendSystemImage;
                 vm.DebugRequested += ShowDebug;
+                vm.DoctorRequested += ShowDoctor;
             }
         };
     }
+
+    // Non-blocking, so the report can stay open beside Home while a step is fixed, then be re-run.
+    void ShowDoctor(DoctorViewModel doctor)
+        => new DoctorWindow { DataContext = doctor }.Show(this);
 
     void ShowOperation(OperationProgressViewModel operation)
         => new OperationProgressWindow { DataContext = operation }.Show(this);

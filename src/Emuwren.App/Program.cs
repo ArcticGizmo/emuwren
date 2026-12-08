@@ -55,7 +55,8 @@ internal static class Program
 
     /// <summary>
     /// Print every setup check. Exit code is the number of outright problems, so this is usable as a
-    /// gate in a script (warnings don't count — they're informational by definition).
+    /// gate in a script (warnings don't count — they're informational by definition). Home's "Run doctor"
+    /// shows the same report.
     /// </summary>
     static int Doctor()
     {
@@ -63,28 +64,12 @@ internal static class Program
         // mojibake. Guarded because a redirected/closed stdout can refuse the change.
         try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (IOException) { }
 
-        var report = new AppServices().Doctor.Run();
+        // The setup plan rather than the bare checks, so the report includes the SDK folder Home's install
+        // steps probe — the same text the in-app doctor window shows.
+        var plan = new AppServices().Setup.Run();
 
-        foreach (var check in report.Checks)
-        {
-            var mark = check.State switch
-            {
-                Core.Doctor.CheckState.Ok => "[ ok ]",
-                Core.Doctor.CheckState.Warning => "[warn]",
-                _ => "[FAIL]",
-            };
-            Console.WriteLine($"{mark} {check.Title}");
-            Console.WriteLine($"       {check.Detail}");
-            if (check.Path is { Length: > 0 } path)
-                Console.WriteLine($"       {path}");
-            if (check.Bullets is { Count: > 0 } bullets)
-                foreach (var bullet in bullets)
-                    Console.WriteLine($"       {bullet}");
-        }
-
-        Console.WriteLine();
-        Console.WriteLine(report.AllClear ? "Everything's set up." : $"{report.ProblemCount} problem(s).");
-        return report.ProblemCount;
+        Console.WriteLine(Core.Doctor.DoctorReportText.Format(plan, ViewModels.DoctorViewModel.Preamble()));
+        return plan.Report.ProblemCount;
     }
 
     /// <summary>

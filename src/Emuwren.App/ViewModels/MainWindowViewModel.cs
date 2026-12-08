@@ -83,6 +83,9 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Raised when a device's debug view should open in its own non-blocking window.</summary>
     public event Action<DebugViewModel>? DebugRequested;
 
+    /// <summary>Raised when the Home page wants the doctor report shown in its own non-blocking window.</summary>
+    public event Action<DoctorViewModel>? DoctorRequested;
+
     /// <summary>Window title for a session: the product name plus the dev badge.</summary>
     public static string TitleFor() => "Emuwren" + AppProfile.DisplaySuffix;
 
@@ -130,6 +133,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _home.EditAndroidHomeRequested += () => SetAndroidHomeRequested?.Invoke(_home);
         _home.ConfirmPathChangeRequested += () => ConfirmPathChangeRequested?.Invoke(_home);
         _home.RecommendSystemImageRequested += () => RecommendSystemImageRequested?.Invoke(_home);
+        _home.DoctorRequested += doctor => DoctorRequested?.Invoke(doctor);
 
         // Home's refresh carries the authoritative answer (it sees packages under the CLI's own SDK before
         // ANDROID_HOME is set); the shell's own StateChanged handler is the fast, synchronous estimate for

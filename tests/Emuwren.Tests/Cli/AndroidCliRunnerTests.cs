@@ -119,6 +119,57 @@ public class AndroidCliRunnerTests
     }
 
     [Fact]
+    public void Every_call_gets_the_current_android_home_not_the_one_emuwren_launched_with()
+    {
+        // The child inherits Emuwren's environment block, frozen at launch. Reading ANDROID_HOME afresh per
+        // call is what keeps the CLI installing into the SDK that Home then probes.
+        var home = @"C:\first";
+        var process = new RecordingProcessRunner();
+        var runner = new AndroidCliRunner(process, new AndroidCliLocator(new FakeFileProbe().WithFile(Exe)),
+            new StubSettings(null), () => Context(@"C:\tools"), () => home);
+
+        runner.Run(["sdk", "install", "platform-tools"]);
+        home = @"D:\moved";
+        runner.Run(["sdk", "install", "emulator"]);
+
+        Assert.Equal(@"C:\first", process.Calls[0].Env("ANDROID_HOME"));
+        Assert.Equal(@"D:\moved", process.Calls[1].Env("ANDROID_HOME"));
+    }
+
+    [Fact]
+    public void A_cleared_android_home_is_removed_from_the_child_rather_than_inherited()
+    {
+        var process = new RecordingProcessRunner();
+        var runner = new AndroidCliRunner(process, new AndroidCliLocator(new FakeFileProbe().WithFile(Exe)),
+            new StubSettings(null), () => Context(@"C:\tools"), () => null);
+
+        runner.Run(["info"]);
+
+        // Empty means "remove" to the process runner — see ProcessRunnerTests.
+        Assert.Equal("", process.Calls[0].Env("ANDROID_HOME"));
+    }
+
+    [Fact]
+    public void The_sdk_source_names_what_the_cli_will_resolve_its_sdk_from()
+    {
+        string? home = @"C:\sdk";
+        var settings = new EmuwrenSettings();
+        var runner = new AndroidCliRunner(new RecordingProcessRunner(),
+            new AndroidCliLocator(new FakeFileProbe().WithFile(Exe)),
+            new StubSettings(settings), () => Context(@"C:\tools"), () => home);
+
+        Assert.Equal(@"ANDROID_HOME=C:\sdk", runner.SdkSource());
+
+        home = null;
+        Assert.Equal("", runner.SdkSource());
+
+        // --sdk beats ANDROID_HOME in the CLI, so it does here too.
+        home = @"C:\sdk";
+        settings.SdkPathOverride = @"E:\sdk";
+        Assert.Equal(@"--sdk=E:\sdk", runner.SdkSource());
+    }
+
+    [Fact]
     public void Running_without_a_cli_throws_a_legible_error()
     {
         var runner = new AndroidCliRunner(

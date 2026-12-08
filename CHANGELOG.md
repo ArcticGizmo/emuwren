@@ -9,6 +9,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.2.3] - 2026-12-08
+
+### Added
+
+- **Run doctor from Home** — the full `emuwren doctor` report, with a Copy button.
+- **The doctor names the SDK folder Home checks** — and says when the CLI disagrees.
+
+### Fixed
+
+- **Installing platform-tools + emulator ticks off afterwards** (it had been checking a different folder).
+
+---
+
 ## [v0.2.2] - 2026-08-04
 
 ### Changed

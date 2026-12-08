@@ -95,6 +95,47 @@ public class HomeViewModelTests
     }
 
     [Fact]
+    public async Task The_install_points_the_cli_at_the_same_android_home_home_probes()
+    {
+        // The regression: the CLI inherited Emuwren's launch-time environment while Home read the registry,
+        // so after ANDROID_HOME moved, packages went to one folder and Home looked in another — "success",
+        // and the step never ticked.
+        var (vm, services, store) = Build(androidHome: @"C:\fresh\sdk");
+        using (store)
+        {
+            await Settle(vm);
+            await vm.ActCommand.ExecuteAsync(Step(vm, SetupPlanBuilder.PlatformToolsStepId));
+            await Settle(vm);
+
+            var installs = ((RecordingProcessRunner)services.Runner).Calls
+                .Where(c => c.ArgLine.Contains("sdk install")).ToArray();
+            Assert.NotEmpty(installs);
+            Assert.All(installs, c => Assert.Equal(@"C:\fresh\sdk", c.Env("ANDROID_HOME")));
+        }
+    }
+
+    [Fact]
+    public async Task Run_doctor_opens_a_report_naming_the_folder_the_install_steps_probe()
+    {
+        var (vm, _, store) = Build(androidHome: @"C:\fresh\sdk");
+        using (store)
+        {
+            await Settle(vm);
+
+            DoctorViewModel? opened = null;
+            vm.DoctorRequested += doctor => opened = doctor;
+            vm.OpenDoctorCommand.Execute(null);
+
+            Assert.NotNull(opened);
+            for (var i = 0; i < 400 && opened!.IsRunning; i++) await Task.Delay(10);
+            Assert.False(opened!.IsRunning, "the doctor never finished");
+
+            Assert.Contains(@"Probed:          C:\fresh\sdk (from ANDROID_HOME)", opened.Report);
+            Assert.Contains("[ ok ] Android CLI", opened.Report);
+        }
+    }
+
+    [Fact]
     public async Task The_system_image_step_is_offered_when_none_is_installed()
     {
         var (vm, _, store) = Build();

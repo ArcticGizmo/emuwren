@@ -37,6 +37,30 @@ public class ProcessRunnerTests
     }
 
     [Fact]
+    public void An_empty_environment_value_removes_the_variable_from_the_child()
+    {
+        // A variable cleared since launch must not leak through from this process's frozen block.
+        var name = "EMUWREN_TEST_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(name, "inherited");
+        try
+        {
+            var inherited = new ProcessRunner().Run(Cmd, ["/c", "set", name]);
+            var removed = new ProcessRunner().Run(Cmd, ["/c", "set", name],
+                environment: new Dictionary<string, string> { [name] = "" });
+            var replaced = new ProcessRunner().Run(Cmd, ["/c", "set", name],
+                environment: new Dictionary<string, string> { [name] = "given" });
+
+            Assert.Contains("inherited", inherited.StdOut);
+            Assert.DoesNotContain(name, removed.StdOut, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("given", replaced.StdOut);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
+    }
+
+    [Fact]
     public void A_missing_executable_throws_a_legible_ProcessException()
     {
         var ex = Assert.Throws<ProcessException>(() =>

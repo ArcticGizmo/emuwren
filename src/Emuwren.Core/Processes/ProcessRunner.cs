@@ -29,7 +29,10 @@ public sealed class ProcessRunner : IProcessRunner
             psi.ArgumentList.Add(arg);
         if (environment is not null)
             foreach (var (name, value) in environment)
-                psi.Environment[name] = value;
+            {
+                if (value.Length == 0) psi.Environment.Remove(name);
+                else psi.Environment[name] = value;
+            }
 
         using var process = new Process { StartInfo = psi };
 

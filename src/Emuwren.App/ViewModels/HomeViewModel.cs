@@ -41,6 +41,9 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
     /// <summary>Raised when the "choose a system image" picker should open as its own modal dialog.</summary>
     public event Action? RecommendSystemImageRequested;
 
+    /// <summary>Raised when the doctor report should open in its own non-blocking window.</summary>
+    public event Action<DoctorViewModel>? DoctorRequested;
+
     /// <summary>
     /// Raised after every refresh with whether platform-tools + emulator are installed — the shell reveals
     /// the SDK manager in the nav from this. It carries the authoritative answer (which falls back to the
@@ -201,6 +204,18 @@ public partial class HomeViewModel : PageViewModel, IOperationHost
         {
             IsRefreshing = false;
         }
+    }
+
+    /// <summary>
+    /// Open the doctor report — the full text of every check plus which SDK folder the install steps probed,
+    /// for when a step won't tick and the reason isn't on screen.
+    /// </summary>
+    [RelayCommand]
+    private void OpenDoctor()
+    {
+        var doctor = new DoctorViewModel(_services);
+        DoctorRequested?.Invoke(doctor);
+        _ = doctor.RunCommand.ExecuteAsync(null);
     }
 
     /// <summary>Run a step's offered action.</summary>

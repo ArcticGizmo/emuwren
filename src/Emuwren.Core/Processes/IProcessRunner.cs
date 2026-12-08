@@ -14,7 +14,8 @@ public interface IProcessRunner
     /// inherited block. Needed because <c>emulator.exe</c> finds AVDs through <c>ANDROID_AVD_HOME</c> or
     /// <c>HOME</c>, and on Windows neither is normally set — <c>emulator -list-avds</c> then silently
     /// returns nothing at all. Supplying the AVD home explicitly is the difference between the tool
-    /// working and appearing to have no virtual devices.</param>
+    /// working and appearing to have no virtual devices. An empty value <b>removes</b> the variable from the
+    /// child, so a value cleared since Emuwren started can't leak through from its launch-time block.</param>
     ProcessResult Run(
         string executable,
         IReadOnlyList<string> arguments,

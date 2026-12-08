@@ -53,6 +53,10 @@ The flow for a release:
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag is the source of truth for the
    version — the skill derives the next version from the last tag, so keep the tag and the csproj in step.
 
+From a feature branch, the **`/release-next-version`** skill does step 3 for you. It opens the PR, gates
+it on the tests (run locally, since there's no PR CI), squash-merges it, tags the new `main` head and
+watches the Release workflow until the GitHub Release is published.
+
 ## Changelog
 
 `CHANGELOG.md` (repo root, [Keep a Changelog](https://keepachangelog.com/) format) is **embedded** into
