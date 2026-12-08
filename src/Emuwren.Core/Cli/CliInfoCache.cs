@@ -22,29 +22,38 @@ namespace Emuwren.Core.Cli;
 /// cache itself (<see cref="AndroidCliService.Update"/>), and an external one self-heals on the next launcher
 /// change. A slightly stale version string is the whole downside, and it never blocks anything.
 /// </para>
+/// <para>
+/// <b>The SDK source is part of the key too</b> (<see cref="AndroidCliRunner.SdkSource"/>). The reported
+/// <c>sdk:</c> path follows <c>ANDROID_HOME</c> and the override, neither of which touches the launcher, and
+/// Home's setup flow probes that path to decide whether packages are installed — a stale one leaves the
+/// install step unticked however many times it succeeds.
+/// </para>
 /// <para>Never throws: a cache that can't be read or written is a cache miss, and the check just runs live.</para>
 /// </remarks>
 public sealed class CliInfoCache(IEmuwrenPaths paths)
 {
     /// <summary>Bumped when <see cref="Entry"/> changes shape, so an older file reads as absent.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     /// <param name="Version">Schema stamp.</param>
     /// <param name="ExePath">The executable this info came from.</param>
     /// <param name="ExeTicks">Its last-write time in UTC ticks — part of the freshness key.</param>
-    /// <param name="ExeLength">Its length in bytes — the rest of the freshness key.</param>
+    /// <param name="ExeLength">Its length in bytes — part of the freshness key.</param>
+    /// <param name="SdkSource">What the CLI resolved its SDK from — the rest of the freshness key.</param>
     /// <param name="SdkPath">Cached <c>android info</c> fields.</param>
     public sealed record Entry(
         int Version,
         string ExePath,
         long ExeTicks,
         long ExeLength,
+        string SdkSource,
         string? SdkPath,
         string? CliVersion,
         string? LauncherVersion);
 
-    /// <summary>The cached info for this exact executable, or null when there's nothing usable cached.</summary>
-    public AndroidCliInfo? Read(AndroidCliLocation location)
+    /// <summary>The cached info for this exact executable and SDK source, or null when there's nothing usable
+    /// cached.</summary>
+    public AndroidCliInfo? Read(AndroidCliLocation location, string sdkSource)
     {
         if (location.ExecutablePath is not { Length: > 0 } exe) return null;
         if (Signature(exe) is not { } sig) return null;
@@ -56,6 +65,7 @@ public sealed class CliInfoCache(IEmuwrenPaths paths)
             if (entry.Version != CurrentVersion) return null;
             if (!string.Equals(entry.ExePath, exe, StringComparison.OrdinalIgnoreCase)) return null;
             if (entry.ExeTicks != ticks || entry.ExeLength != length) return null;
+            if (!string.Equals(entry.SdkSource, sdkSource, StringComparison.OrdinalIgnoreCase)) return null;
 
             return new AndroidCliInfo(entry.SdkPath, entry.CliVersion, entry.LauncherVersion);
         }
@@ -65,8 +75,9 @@ public sealed class CliInfoCache(IEmuwrenPaths paths)
         }
     }
 
-    /// <summary>Remember <paramref name="info"/> as the result for <paramref name="location"/>'s executable.</summary>
-    public void Write(AndroidCliLocation location, AndroidCliInfo info)
+    /// <summary>Remember <paramref name="info"/> as the result for <paramref name="location"/>'s executable
+    /// under <paramref name="sdkSource"/>.</summary>
+    public void Write(AndroidCliLocation location, AndroidCliInfo info, string sdkSource)
     {
         if (location.ExecutablePath is not { Length: > 0 } exe) return;
         if (Signature(exe) is not { } sig) return;
@@ -75,7 +86,8 @@ public sealed class CliInfoCache(IEmuwrenPaths paths)
         try
         {
             JsonFile.Write(paths.CliInfoCacheFile,
-                new Entry(CurrentVersion, exe, ticks, length, info.SdkPath, info.Version, info.LauncherVersion));
+                new Entry(CurrentVersion, exe, ticks, length, sdkSource,
+                    info.SdkPath, info.Version, info.LauncherVersion));
         }
         catch
         {

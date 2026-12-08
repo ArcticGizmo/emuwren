@@ -25,19 +25,34 @@ namespace Emuwren.Core.Setup;
 /// which is exactly where the CLI puts what it installs.
 /// </para>
 /// </remarks>
-public sealed class SetupService(DoctorService doctor, SdkTools tools, IFileProbe probe)
+/// <param name="overrideRoot">The SDK path override, if any. Only consulted to <i>label</i> the root —
+/// <see cref="SdkTools.SdkRoot"/> already folds the override in — so the doctor report can say which of the
+/// two the probed folder came from.</param>
+public sealed class SetupService(
+    DoctorService doctor, SdkTools tools, IFileProbe probe, Func<string?>? overrideRoot = null)
 {
     public SetupPlan Run(CancellationToken cancellationToken = default)
     {
         var report = doctor.Run(cancellationToken);
 
-        var root = tools.SdkRoot is { Length: > 0 } configured ? configured : report.SuggestedAndroidHome;
+        var (root, source) = ResolveRoot(report);
 
         var platformTools = Exists(root, "platform-tools", "adb.exe");
         var emulator = Exists(root, "emulator", "emulator.exe");
         var imageCount = new SystemImageStore(() => root).List().Count;
 
-        return SetupPlanBuilder.Build(report, platformTools, emulator, imageCount);
+        return SetupPlanBuilder.Build(report, platformTools, emulator, imageCount) with
+        {
+            Detection = new SdkDetection(root, source, platformTools, emulator, imageCount),
+        };
+    }
+
+    (string? Root, SdkRootSource Source) ResolveRoot(DoctorReport report)
+    {
+        if (overrideRoot?.Invoke() is { Length: > 0 } over) return (over, SdkRootSource.Override);
+        if (tools.SdkRoot is { Length: > 0 } home) return (home, SdkRootSource.AndroidHome);
+        if (report.SuggestedAndroidHome is { Length: > 0 } cli) return (cli, SdkRootSource.CliReported);
+        return (null, SdkRootSource.None);
     }
 
     bool Exists(string? root, string package, string file)

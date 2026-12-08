@@ -87,7 +87,10 @@ public sealed class AppServices
         EnvironmentEditor = environmentEditor ?? DefaultEnvironmentEditor();
 
         var locator = new AndroidCliLocator(Files);
-        var cliRunner = new AndroidCliRunner(Runner, locator, Settings, SearchContext);
+        // ANDROID_HOME is handed to every CLI call read fresh from the registry, so the CLI installs into
+        // the same SDK that Home and SdkTools probe, however it has changed since Emuwren started.
+        var cliRunner = new AndroidCliRunner(Runner, locator, Settings, SearchContext,
+            () => EnvironmentEditor.GetEffectiveVariable(EnvironmentService.AndroidHomeVar));
         var cliInfoCache = new CliInfoCache(Paths);
         Cli = new AndroidCliService(cliRunner, new AndroidCliInstaller(Runner, Files, locator, SearchContext),
             cliInfoCache);
@@ -106,7 +109,7 @@ public sealed class AppServices
         SystemImages = new SystemImageStore(() => Tools.SdkRoot);
         // Detection falls back to the CLI's own SDK path when ANDROID_HOME isn't set yet, so it needs the
         // file probe rather than the ANDROID_HOME-bound SystemImageStore. See SetupService.
-        Setup = new SetupService(Doctor, Tools, Files);
+        Setup = new SetupService(Doctor, Tools, Files, () => Settings.Get().SdkPathOverride);
         Processes = processes ?? new ProcessInspector();
         // The guard reads the process list rather than asking adb, so checking whether the server is up can
         // never be the thing that starts it.

@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Emuwren.App.ViewModels"
+        x:Class="Emuwren.App.Views.DoctorWindow"
+        x:DataType="vm:DoctorViewModel"
+        Width="820" Height="640" MinWidth="520" MinHeight="360"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource FormBgBrush}"
+        Title="Emuwren — Doctor">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="24" RowSpacing="12">
+
+        <StackPanel Grid.Row="0" Spacing="3">
+            <TextBlock Text="Doctor" Classes="pagetitle" FontSize="17" />
+            <TextBlock Classes="help" TextWrapping="Wrap"
+                       Text="The same report emuwren doctor prints. Read-only — it checks your setup and changes nothing. Copy it into an issue if something's not working." />
+        </StackPanel>
+
+        <!-- Selectable rather than a read-only TextBox so it keeps the panel's look, and so a partial
+             selection can be copied as well as the whole report. -->
+        <Border Grid.Row="1" Classes="panel" Padding="12,10">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                <SelectableTextBlock Text="{Binding Report}" Classes="mono" FontSize="12"
+                                     TextWrapping="NoWrap" />
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Classes="help" Text="{Binding Status}" VerticalAlignment="Center"
+                       TextWrapping="Wrap" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <Button Classes="secondary" Content="Run again" Command="{Binding RunCommand}" />
+                <Button Classes="secondary" Content="Copy report" Command="{Binding CopyCommand}" />
+                <Button Classes="primary" Content="Close" Click="OnClose" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

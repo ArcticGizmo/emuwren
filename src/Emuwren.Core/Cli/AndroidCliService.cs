@@ -45,7 +45,7 @@ public sealed class AndroidCliService(AndroidCliRunner runner, AndroidCliInstall
         var location = Runner.EnsureLocated();
         if (!location.Found) return AndroidCliInfo.Unknown;
 
-        return infoCache.Read(location) ?? ReadInfoFresh(cancellationToken);
+        return infoCache.Read(location, Runner.SdkSource()) ?? ReadInfoFresh(cancellationToken);
     }
 
     /// <summary>Actually run <c>android info</c>, and cache what it said against the current executable.</summary>
@@ -53,8 +53,10 @@ public sealed class AndroidCliService(AndroidCliRunner runner, AndroidCliInstall
     {
         try
         {
+            // Taken before the call so the entry is keyed to what the CLI was actually run with.
+            var source = Runner.SdkSource();
             var info = AndroidCliInfo.Parse(Runner.Run(["info"], cancellationToken).Lines);
-            if (info != AndroidCliInfo.Unknown) infoCache.Write(Runner.Location, info);
+            if (info != AndroidCliInfo.Unknown) infoCache.Write(Runner.Location, info, source);
             return info;
         }
         catch (AndroidCliMissingException) { return AndroidCliInfo.Unknown; }

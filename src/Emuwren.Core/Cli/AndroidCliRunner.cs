@@ -1,3 +1,4 @@
+using Emuwren.Core.Env;
 using Emuwren.Core.Processes;
 using Emuwren.Core.Settings;
 
@@ -22,11 +23,17 @@ public sealed class AndroidCliMissingException()
 /// passes a factory that re-reads the user <c>PATH</c> from the registry, so a just-installed CLI is
 /// found without restarting Emuwren; tests pass a fixed context so discovery can't wander off into the
 /// real machine's environment.</param>
+/// <param name="androidHome">The current effective <c>ANDROID_HOME</c>, read afresh on every call. The CLI
+/// resolves its SDK from <c>ANDROID_HOME</c>, but a child inherits Emuwren's environment block, which is
+/// frozen at launch — so a value set or cleared since then (by Home's own fix, by Teardown, or by hand) would
+/// send packages to one folder while Home probes another, and the install step could never tick. Null
+/// leaves the inherited block alone, which is what tests want.</param>
 public sealed class AndroidCliRunner(
     IProcessRunner runner,
     AndroidCliLocator locator,
     ISettingsStore settings,
-    Func<CliSearchContext> searchContext)
+    Func<CliSearchContext> searchContext,
+    Func<string?>? androidHome = null)
 {
     AndroidCliLocation _location = AndroidCliLocation.Missing;
 
@@ -72,7 +79,8 @@ public sealed class AndroidCliRunner(
             [.. GlobalOptions(), .. arguments],
             workingDirectory: null,
             cancellationToken,
-            onOutput is null ? null : line => { if (!CliNoise.IsNoise(line)) onOutput(line); });
+            onOutput is null ? null : line => { if (!CliNoise.IsNoise(line)) onOutput(line); },
+            ChildEnvironment());
 
         return new CliOutput(
             CliNoise.Strip(result.OutLines),
@@ -110,4 +118,22 @@ public sealed class AndroidCliRunner(
     /// </summary>
     IReadOnlyList<string> GlobalOptions()
         => settings.Get().SdkPathOverride is { Length: > 0 } sdk ? [$"--sdk={sdk}"] : [];
+
+    /// <summary>
+    /// What the CLI will resolve its SDK from on the next call: the override when there is one, otherwise
+    /// <c>ANDROID_HOME</c>, otherwise nothing (the CLI's built-in default). Anything remembered from an
+    /// earlier call — the SDK path <c>android info</c> reported — is only valid while this hasn't changed.
+    /// </summary>
+    public string SdkSource()
+    {
+        if (settings.Get().SdkPathOverride is { Length: > 0 } sdk) return $"--sdk={sdk}";
+        if (androidHome is null) return "";
+        return androidHome() is { Length: > 0 } home ? $"{EnvironmentService.AndroidHomeVar}={home}" : "";
+    }
+
+    /// <summary>An empty value removes the variable from the child (see <see cref="IProcessRunner"/>).</summary>
+    IReadOnlyDictionary<string, string>? ChildEnvironment()
+        => androidHome is null
+            ? null
+            : new Dictionary<string, string> { [EnvironmentService.AndroidHomeVar] = androidHome() ?? "" };
 }

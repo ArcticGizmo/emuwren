@@ -35,9 +35,14 @@
                     <TextBlock Classes="pagetitle" Text="Set up Android" />
                     <TextBlock Classes="help" Text="{Binding Summary}" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="secondary" Content="Re-check"
-                        VerticalAlignment="Top" Command="{Binding RefreshCommand}"
-                        IsEnabled="{Binding !IsRefreshing}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                    <Button Classes="secondary" Content="Run doctor"
+                            ToolTip.Tip="The full report emuwren doctor prints, with the SDK folder Home looks in. Read-only."
+                            Command="{Binding OpenDoctorCommand}" />
+                    <Button Classes="secondary" Content="Re-check"
+                            Command="{Binding RefreshCommand}"
+                            IsEnabled="{Binding !IsRefreshing}" />
+                </StackPanel>
             </Grid>
 
             <!-- The guided steps -->

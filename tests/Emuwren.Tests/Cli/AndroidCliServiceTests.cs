@@ -18,6 +18,10 @@ public class AndroidCliServiceTests : IDisposable
     /// <summary>What the fake <c>android info</c> reports — mutable, so a test can move the version.</summary>
     string _version = "1.0.100";
 
+    /// <summary>The effective <c>ANDROID_HOME</c> the runner hands the CLI — mutable, so a test can move it
+    /// the way Home's fix or a hand edit does mid-session. The fake <c>android info</c> reports it back.</summary>
+    string? _androidHome = @"C:\sdk";
+
     public AndroidCliServiceTests()
     {
         Directory.CreateDirectory(_root);
@@ -30,12 +34,12 @@ public class AndroidCliServiceTests : IDisposable
         var probe = new FakeFileProbe().WithFile(_exe);
         var process = new RecordingProcessRunner();
         process.Responds((exe, args) => exe == _exe && args.Contains("info")
-            ? new ProcessResult("", [], 0, $"sdk: C:\\sdk\nversion: {_version}\nlauncher_version: {_version}\n", "")
+            ? new ProcessResult("", [], 0, $"sdk: {_androidHome ?? @"C:\default-sdk"}\nversion: {_version}\nlauncher_version: {_version}\n", "")
             : null);
 
         CliSearchContext Context() => new(null, [_root], @"C:\nope", @"C:\nope");
         var locator = new AndroidCliLocator(probe);
-        var runner = new AndroidCliRunner(process, locator, new StubSettings(), Context);
+        var runner = new AndroidCliRunner(process, locator, new StubSettings(), Context, () => _androidHome);
         var cache = new CliInfoCache(new EmuwrenPaths(_root));
 
         return (new AndroidCliService(runner, new AndroidCliInstaller(process, probe, locator, Context), cache), process);
@@ -56,6 +60,31 @@ public class AndroidCliServiceTests : IDisposable
         Assert.Equal(first, second);
         // The point of the cache: `android info` ran once, not twice.
         Assert.Equal(1, InfoCalls(process));
+    }
+
+    [Fact]
+    public void Moving_android_home_invalidates_the_cached_sdk_path()
+    {
+        // Home's install step probes the reported SDK path. If ANDROID_HOME moves under the same launcher and
+        // the old path is still served from cache, Home looks in the wrong folder and the step never ticks.
+        var (service, process) = Build();
+        Assert.Equal(@"C:\sdk", service.ReadInfo().SdkPath);
+
+        _androidHome = @"D:\Android\Sdk";
+
+        Assert.Equal(@"D:\Android\Sdk", service.ReadInfo().SdkPath);
+        Assert.Equal(2, InfoCalls(process));
+    }
+
+    [Fact]
+    public void Clearing_android_home_invalidates_the_cached_sdk_path_too()
+    {
+        var (service, _) = Build();
+        Assert.Equal(@"C:\sdk", service.ReadInfo().SdkPath);
+
+        _androidHome = null;
+
+        Assert.Equal(@"C:\default-sdk", service.ReadInfo().SdkPath);
     }
 
     [Fact]
